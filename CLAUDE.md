@@ -1,0 +1,43 @@
+# lbx project conventions
+
+Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbx`, Typer). Use `uv` for everything:
+`uv sync`, `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`.
+
+- Output contract: each command emits one JSON object via `lbx.output.emit` (stdout, exit 0)
+  or raises an `LbxError` subclass (stderr JSON, exit code from the class). Never print
+  anything else, never prompt, never put secrets or full response headers in output.
+- Layering: the `letterboxd/` package is the only code that knows Letterboxd URLs and HTML (`urls`,
+  `parsers`, `session`, `client`); parsers are pure functions tested against fixtures. `cli.py` commands stay thin.
+- Naming: say "movie" everywhere (commands, JSON, modules, comments). Only Letterboxd's own
+  URL paths and payload fields (`/film/`, `filmId`) keep "film".
+- Credentials come from `LBX_USERNAME`, `LBX_PASSWORD`, `TMDB_API_KEY` only (`TMDB_API_KEY`
+  may be a v3 API key or a v4 read access token; see `tmdb.py`). Caches are per
+  account under `accounts/<username>-<hash>/`; `movies.sqlite` is shared public data.
+- Search must use `impersonate="chrome"`; session requests use `firefox133`.
+- Tests: `uv run pytest` never touches the network (fake session/resolver/TMDB injected,
+  `make_client`, `make_movie_cache`, `make_tmdb` are patched in CLI tests). Live checks are
+  under `tests/live/` and run only with `-m live`. Logged-in fixtures go through
+  `scripts/sanitize_fixture.py`; non-captures carry `"_synthetic": true`. The hygiene test
+  scans every fixture.
+- `save_diary_ok.json` is synthetic: diary add is unverified against a real account.
+- Keep the MIT attribution for ported scraping logic in `LICENCE`, the README and the
+  module docstrings that port it.
+
+## Design notes
+
+- The `live` marker and the `public_client`/`authed_client` fixtures live in
+  `tests/conftest.py`: a second conftest under `tests/live/` broke `from conftest import`.
+- `recommend_candidates` ranks all candidates first, then maps them to Letterboxd lazily
+  until `--limit` is reached; TMDB details are fetched only for returned candidates.
+- The movie cache keeps negative results in a separate `misses` table (30-day TTL) and
+  every resolved boxd.it short id in `short_ids` (diary rows carry entry ids, not film ids).
+- `resolve_tmdb_id` requests the trailing-slash `/tmdb/<id>/` and treats "no redirect" as
+  no match.
+- Logged-out detection is positive only (login redirect, JSON `must.be.logged.in`; the export's
+  login form; the sidebar's `panel-signin`): a page that merely lacks expected markup is
+  `UpstreamChangedError`, never a re-login. Never key on a sign-in form in an ordinary page:
+  every Letterboxd page embeds one, and the resulting re-login storm gets the account blocked.
+- Unexpected exceptions report only their type (exit 1; network errors exit 6) so URLs and
+  tokens never reach output; `LBX_DEBUG=1` adds the stack frames (never exception messages).
+- POSTs (login, writes) never follow redirects: a 307/308 would replay credentials/body at the target.
+- A diary write whose connection fails after submission is exit 1 with `details.outcome: unknown`, not a retryable exit 6.

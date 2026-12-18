@@ -1,0 +1,194 @@
+# lbx
+
+Agent-oriented, non-interactive Letterboxd CLI. Every command prints one JSON object
+(stdout on success, stderr on failure) and uses meaningful exit codes. It never prompts.
+The only plain-text outputs are `--version` and the human-readable `--help` pages.
+
+Letterboxd has no public API, so `lbx` logs in and scrapes the site. It manages the
+watchlist and diary, downloads the account's data export, and supplies data (profile
+digest, TMDB candidates with watched movies removed) for an agent that does the recommending.
+
+## Install
+
+```bash
+uv tool install .
+lbx --version
+```
+
+Python 3.12 or newer.
+
+## Environment variables
+
+| Variable | Needed by |
+| --- | --- |
+| `LBX_USERNAME` | `watchlist`, `diary`, `export`, `profile`, `recommend-candidates` |
+| `LBX_PASSWORD` | same as above |
+| `TMDB_API_KEY` | `recommend-candidates` (a TMDB v3 API key or a v4 read access token) |
+
+Credentials are read from the environment only, never from arguments or output. A missing
+variable exits with code 3 and a message naming it. `search` and `movie` need no credentials.
+
+## Commands
+
+Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd URL. Use
+`lbx search` first for free-text titles, then pass the chosen slug.
+
+| Command | Result |
+| --- | --- |
+| `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
+| `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
+| `lbx watchlist list [--limit N]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
+| `lbx watchlist add <slug\|url>` | `{"status": "added", "movie": Movie}` |
+| `lbx watchlist remove <slug\|url>` | `{"status": "removed", "movie": Movie}` |
+| `lbx diary list [--since YYYY-MM-DD] [--limit N]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
+| `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "logged", ...}` |
+| `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
+| `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
+| `lbx recommend-candidates [--limit N]` | `{"status": "ok", "candidates": [...]}` |
+
+Movie record:
+
+```json
+{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
+ "directors": ["Akira Kurosawa"], "url": "https://letterboxd.com/film/seven-samurai/",
+ "letterboxd_id": "51716", "tmdb_id": 346}
+```
+
+`tmdb_id` appears only for `lbx movie --tmdb`.
+
+`watchlist list` and `diary list` return at most `--limit` items (default 100);
+`"truncated": true` means more exist.
+
+Diary list entry (`rating` is 0.5 to 5.0 or `null`):
+
+```json
+{"movie": {"slug": "seven-samurai", "...": "..."}, "watched_on": "2024-05-12",
+ "rating": 4.5, "liked": true, "rewatch": false}
+```
+
+Diary add (`--date` defaults to today, `--rating` is 0 to 5 in steps of 0.5; the review is
+always empty):
+
+```json
+{"status": "logged", "movie": {"slug": "seven-samurai", "...": "..."},
+ "watched_on": "2026-12-17", "rating": 4.5, "liked": true, "rewatch": false}
+```
+
+Diary add has not been verified against a real account: its request payload and
+`tests/fixtures/save_diary_ok.json` are synthetic. Before relying on it, run `lbx diary add`
+once by hand on a real movie, check the entry in your diary, then delete it on
+letterboxd.com. The watchlist and diary list scrapers are likewise checked only against
+synthetic fixtures (see the live tests below).
+
+Profile (`lbx profile`; ratings are 0.5 to 5.0, `top_rated` and `recent_watches` hold at
+most 20 items, `top_directors` at most 10, and `average_rating` is `null` without ratings):
+
+```json
+{"status": "ok",
+ "counts": {"watched": 812, "rated": 640, "diary_entries": 590, "rewatches": 41,
+            "watchlist": 120},
+ "rating_distribution": {"0.5": 3, "4": 120, "4.5": 80, "5": 31},
+ "average_rating": 3.71,
+ "top_rated": [{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
+                "rating": 5.0}],
+ "recent_watches": [{"slug": "ran", "title": "Ran", "year": 1985,
+                     "watched_on": "2026-12-01", "rating": 4.5, "rewatch": false}],
+ "top_directors": [{"director": "Akira Kurosawa", "movies": 12}]}
+```
+
+Candidate (from `recommend-candidates`):
+
+```json
+{"movie": {"slug": "yojimbo", "title": "Yojimbo", "year": 1961, "...": "..."},
+ "tmdb_id": 11878, "overview": "...", "genres": ["Action"], "vote_average": 8.0,
+ "because_of": ["seven-samurai"], "letterboxd_match": true, "on_watchlist": false}
+```
+
+Candidates Letterboxd does not know have `"slug": null` and `"letterboxd_match": false`;
+they cannot be added to the watchlist. Seeds are your highest-rated movies (4.0 or more,
+up to 20, most recent first), chosen internally.
+
+`profile` and `recommend-candidates` use the data export, which needs one Letterboxd
+request per movie the first time it is seen (two for a movie known only by its
+`boxd.it` short link: a redirect lookup, then the movie page; throttled to about 2 per
+second). The first run on a large history can take minutes; later runs use the movie cache.
+
+## Status values
+
+`ok` (a read succeeded), `added`, `removed`, `logged`, `error`.
+
+## Errors and exit codes
+
+Failures print `{"status": "error", "error": {"code", "message", "details"}}` to stderr and
+nothing to stdout. Argument-parsing failures use the same format.
+
+| Exit | Meaning |
+| --- | --- |
+| 0 | success |
+| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list` before retrying) |
+| 2 | usage error |
+| 3 | auth: missing credentials or login failed |
+| 4 | not found: no search results, unknown slug |
+| 5 | upstream changed: expected markup or fields missing; a scraper fix is needed |
+| 6 | blocked, rate-limited (HTTP 403/429) or a network failure |
+| 7 | Letterboxd rejected the action; `details.messages` has its messages |
+
+## Caches
+
+Under `platformdirs.user_cache_dir("lbx")`:
+
+- `accounts/<username>-<hash>/session.json`: login cookies (mode 0600), reused until the session expires
+- `accounts/<username>-<hash>/export/`: extracted export CSVs and `meta.json` (download time, `stale` flag)
+- `movies.sqlite`: public movie data (slug, ids, title, year, directors), shared by all accounts
+
+The export is reused for 24 hours. A successful watchlist or diary write marks it stale, so
+the next `profile` or `recommend-candidates` re-downloads it. Changes made on the Letterboxd
+website are not noticed: run `lbx export --force` after them.
+
+## Development
+
+```bash
+uv sync
+uv run pytest
+uv run ruff check
+uv run ruff format --check
+```
+
+Unit tests use no network. Scraper parsing is tested against fixtures in `tests/fixtures/`.
+Fixtures saved from logged-in pages must go through the sanitizer first:
+
+```bash
+uv run python scripts/sanitize_fixture.py INPUT OUTPUT --username NAME
+```
+
+It replaces CSRF tokens, cookies, usernames, account ids, avatar URLs and review text.
+`tests/test_fixture_hygiene.py` fails if a fixture still contains such values. Fixtures that
+are not real captures start with `"_synthetic": true`.
+
+## Live smoke tests
+
+`uv run pytest` never touches the network. The live suite hits real Letterboxd and
+TMDB to catch markup changes; it is skipped by default and selected with `-m live`:
+
+```bash
+# public checks only (search, movie page, boxd.it redirect, /tmdb/346)
+uv run pytest -m live
+
+# add credentialed checks (login, watchlist/diary page 1) and TMDB checks
+LBX_USERNAME=... LBX_PASSWORD=... TMDB_API_KEY=... uv run pytest -m live
+
+# also run the write check: adds a movie to the watchlist and removes it again
+LBX_LIVE_WRITE=1 LBX_USERNAME=... LBX_PASSWORD=... uv run pytest -m live
+```
+
+The credentialed check asserts the parsed watchlist and diary have the expected types and
+fields (an empty account passes with empty lists), so a markup change fails there. The
+watchlist/diary fixtures were written by hand and still need real, sanitized captures.
+
+Checks that need unset variables skip cleanly. The write check removes its movie in
+fixture teardown, even when an assertion fails, and verifies the watchlist is back to
+its starting state. Diary add is never run automatically because it creates a real entry.
+
+## License
+
+MIT. Portions derive from `letterboxd_stats` (MIT, (c) 2024 mBaratta96); see `LICENCE`.

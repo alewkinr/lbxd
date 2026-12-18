@@ -1,0 +1,64 @@
+"""Read-only smoke checks against real Letterboxd/TMDB (run with `pytest -m live`)."""
+
+import os
+import re
+
+import pytest
+
+from lbx import config
+from lbx.tmdb import TmdbClient
+
+
+def test_search_seven_samurai(public_client):
+    movies = public_client.search("seven samurai")
+    assert "seven-samurai" in [m.slug for m in movies]
+
+
+def test_movie_page_has_tmdb_346(public_client):
+    movie = public_client.get_movie("seven-samurai")
+    assert movie.tmdb_id == 346
+    assert movie.title == "Seven Samurai"
+
+
+def test_short_link_redirects_to_movie(public_client):
+    assert public_client.resolve_slug("https://boxd.it/2axi")
+
+
+def test_tmdb_id_resolves_to_slug(public_client):
+    assert public_client.resolve_tmdb_id(346) == "seven-samurai"
+
+
+def test_login_and_first_list_pages(authed_client):
+    authed_client.login()
+    assert authed_client.session_path is not None
+    watchlist = authed_client.watchlist_list(limit=1)
+    diary = authed_client.diary_list(limit=1)
+    # an empty account legitimately yields empty lists; otherwise fields must parse
+    assert len(watchlist) <= 1 and len(diary) <= 1
+    for movie in watchlist:
+        assert movie.slug and movie.title and movie.url.endswith(f"/film/{movie.slug}/")
+    for entry in diary:
+        assert entry.movie.slug and entry.movie.title
+        assert re.fullmatch(r"\d{4}-\d{2}-\d{2}", entry.watched_on or "")
+        assert entry.rating is None or 0.5 <= entry.rating <= 5.0
+
+
+def test_watchlist_list_parses_movies(authed_client):
+    movies = authed_client.watchlist_list(limit=5)
+    assert all(m.slug and m.title for m in movies)
+    assert all(m.year is None or 1850 < m.year < 2200 for m in movies)
+
+
+@pytest.fixture
+def tmdb() -> TmdbClient:
+    if not os.environ.get(config.TMDB_KEY_VAR, "").strip():
+        pytest.skip("TMDB_API_KEY not set")
+    return TmdbClient()
+
+
+def test_tmdb_movie(tmdb):
+    assert tmdb.movie(346)["title"] == "Seven Samurai"
+
+
+def test_tmdb_recommendations(tmdb):
+    assert tmdb.recommendations(346)
