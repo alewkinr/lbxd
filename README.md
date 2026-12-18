@@ -191,4 +191,5 @@ its starting state. Diary add is never run automatically because it creates a re
 
 ## License
 
-MIT. Portions derive from `letterboxd_stats` (MIT, (c) 2024 mBaratta96); see `LICENCE`.
+MIT. Portions derive from [letterboxd_stats](https://github.com/mBaratta96/letterboxd_stats)
+(MIT, (c) 2024 mBaratta96); see `LICENCE`.
