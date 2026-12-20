@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 import sys
 import traceback
@@ -13,7 +14,8 @@ from curl_cffi.requests.exceptions import RequestException
 
 from lbx import __version__, config, export
 from lbx.export import ExportData
-from lbx.letterboxd import LetterboxdClient
+from lbx.letterboxd import LetterboxdClient, session
+from lbx.letterboxd.pacing import Budget
 from lbx.moviecache import MovieCache
 from lbx.output import BlockedError, LbxError, Status, UsageError, emit, fail
 from lbx.profile import DEFAULT_CANDIDATE_LIMIT, build_profile, recommend_candidates
@@ -33,21 +35,45 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+_budget: Budget | None = None  # one per invocation, shared by every client it builds
+
+
 @app.callback()
 def root(
     version: bool = typer.Option(
         False, "--version", callback=_version_callback, is_eager=True, help="Show version."
     ),
+    max_wait: str | None = typer.Option(
+        None,
+        "--max-wait",
+        metavar="SECONDS",
+        help="Longest total wait for Letterboxd throttling, 0-3600 (default: LBX_MAX_WAIT or 60).",
+    ),
 ) -> None:
     """lbx root command."""
+    global _budget
+    seconds = (
+        config.validate_max_wait(max_wait, "--max-wait")
+        if max_wait is not None
+        else config.max_wait()
+    )
+    _budget = Budget(seconds)
+
+
+def _shared_budget() -> Budget:
+    global _budget
+    if _budget is None:  # the root callback did not run (library use)
+        _budget = Budget(config.max_wait())
+    return _budget
 
 
 def make_client(*, authenticated: bool = False) -> LetterboxdClient:
     """Build the Letterboxd client (patched in tests)."""
+    budget = _shared_budget()
     if authenticated:
         username, password = config.get_credentials()
-        return LetterboxdClient(username, password)
-    return LetterboxdClient()
+        return LetterboxdClient(username, password, budget=budget)
+    return LetterboxdClient(budget=budget)
 
 
 def _page[T](items: Sequence[T], limit: int) -> tuple[list[T], bool]:
@@ -210,6 +236,15 @@ def _print_frames(exc: BaseException) -> None:
         current = current.__cause__ or current.__context__
 
 
+def _cooldown_details() -> dict[str, int]:
+    """`retry_after_seconds` while a shared throttle cooldown is active, else nothing."""
+    try:
+        left = session.default_pacer().cooldown_remaining()
+    except Exception:  # best effort: a local state problem must not hide the real error
+        return {}
+    return {"retry_after_seconds": math.ceil(left)} if left > 0 else {}
+
+
 def _error_for(exc: Exception) -> LbxError:
     """Map an unexpected exception to the error reported for it."""
     # Click usage errors (typer vendors click, so match structurally).
@@ -221,7 +256,7 @@ def _error_for(exc: Exception) -> LbxError:
     if os.environ.get("LBX_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
         _print_frames(exc)
     if isinstance(exc, RequestException):
-        return BlockedError(f"Network request failed ({type(exc).__name__})")
+        return BlockedError(f"Network request failed ({type(exc).__name__})", _cooldown_details())
     return LbxError(f"Unexpected error ({type(exc).__name__})")
 
 

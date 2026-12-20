@@ -253,6 +253,14 @@ class Pacer:
                 state["cooldown_until"] = max(state["cooldown_until"], now + delay)
             self._save(state)
 
+    def cooldown_remaining(self) -> float:
+        """Seconds left of the shared throttle cooldown (0 when none is active)."""
+        with self._locked():
+            now = self._wall()
+            state = self._load(now)
+            self._advance(state, now)
+            return max(0.0, state["cooldown_until"] - now)
+
     def retry_after(self, kind: Kind, account: str | None = None) -> float:
         """Seconds until the next attempt of `kind` could go out: the longest of the
         cooldown, the token refill, the write spacing and the login window."""

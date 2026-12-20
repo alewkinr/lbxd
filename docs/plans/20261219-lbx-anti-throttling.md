@@ -254,12 +254,12 @@
 - Modify: `tests/test_cli.py`
 - Modify: `tests/test_moviecache.py`
 
-- [ ] add the global `--max-wait SECONDS` option (overrides `LBX_MAX_WAIT`) and pass one `Budget` into every client the CLI builds
-- [ ] make `cli.main` add `retry_after_seconds` to exit-6 errors raised from network exceptions when a cooldown is active
-- [ ] remove `moviecache._throttle` and its per-process pacing; lookups now rely on the shared pacer
-- [ ] write tests: with a seeded cooldown, `--max-wait 0` fails fast with exit 6 and `retry_after_seconds` and sends nothing; with tokens available, `--max-wait 0` still succeeds; a long run of paced requests does not exhaust the budget; invalid `--max-wait`/`LBX_RATE`/`LBX_BURST` exit 2; error JSON shape unchanged apart from the new detail
-- [ ] update the moviecache tests that asserted per-process throttling
-- [ ] run tests - must pass before next task
+- [x] add the global `--max-wait SECONDS` option (overrides `LBX_MAX_WAIT`) and pass one `Budget` into every client the CLI builds
+- [x] make `cli.main` add `retry_after_seconds` to exit-6 errors raised from network exceptions when a cooldown is active
+- [x] remove `moviecache._throttle` and its per-process pacing; lookups now rely on the shared pacer
+- [x] write tests: with a seeded cooldown, `--max-wait 0` fails fast with exit 6 and `retry_after_seconds` and sends nothing; with tokens available, `--max-wait 0` still succeeds; a long run of paced requests does not exhaust the budget; invalid `--max-wait`/`LBX_RATE`/`LBX_BURST` exit 2; error JSON shape unchanged apart from the new detail
+- [x] update the moviecache tests that asserted per-process throttling
+- [x] run tests - must pass before next task
 
 ### Task 4: List cache with write-through
 

@@ -52,13 +52,10 @@ def sleeps():
 
 
 def make_cache(tmp_path, client, sleeps, wall=lambda: 1000.0, account="alice"):
-    t = {"now": 0.0}
     return MovieCache(
         client,
         tmp_path / "movies.sqlite",
         account_dir=tmp_path / "accounts" / account if account else None,
-        sleep=sleeps.append,
-        clock=lambda: t["now"],
         wall=wall,
     )
 
@@ -134,19 +131,13 @@ def test_movie_without_tmdb_link_cached_by_slug(tmp_path, sleeps):
     assert len(client.calls) == 1
 
 
-def test_throttle_between_network_lookups(tmp_path):
-    sleeps, t = [], {"now": 0.0}
+def test_lookups_do_no_pacing_of_their_own(tmp_path):
     client = FakeClient(movies={"a": samurai(slug="a"), "b": samurai(slug="b", short_id="b")})
-    cache = MovieCache(client, tmp_path / "m.sqlite", sleep=sleeps.append, clock=lambda: t["now"])
+    cache = MovieCache(client, tmp_path / "m.sqlite")
+    assert not hasattr(cache, "_throttle")
     cache.by_slug("a")
-    assert sleeps == []  # first lookup is not delayed
     cache.by_slug("b")
-    assert sleeps == [0.5]
-    cache.by_slug("a")  # cache hit: no network, no throttle
-    assert sleeps == [0.5]
-    t["now"] = 10.0
-    cache.by_slug("zzz")
-    assert sleeps == [0.5]  # enough time passed
+    assert client.calls == [("get_movie", "a"), ("get_movie", "b")]
 
 
 def test_non_notfound_errors_propagate_and_are_not_cached(tmp_path, sleeps):
@@ -222,15 +213,6 @@ def test_misses_expire_after_ttl(tmp_path, sleeps):
     clock["t"] += MISS_TTL + 1
     client.movies["late"] = samurai(slug="late")
     assert cache.by_slug("late").slug == "late"
-
-
-def test_boxd_lookup_is_throttled_for_two_requests(tmp_path):
-    sleeps, t = [], {"now": 0.0}
-    client = FakeClient(movies={"seven-samurai": samurai(), "a": samurai(slug="a")})
-    cache = MovieCache(client, tmp_path / "m.sqlite", sleep=sleeps.append, clock=lambda: t["now"])
-    cache.by_short_id("2axi")  # redirect + page
-    cache.by_slug("a")
-    assert sleeps == [1.0]
 
 
 def test_slug_for_uri(tmp_path, sleeps):
