@@ -312,11 +312,11 @@
 - [x] run the unit suite (live tests are run manually, see Post-Completion)
 
 ### Task 7: Verify acceptance criteria
-- [ ] verify all requirements from Overview are implemented
-- [ ] verify edge cases are handled (corrupt state, concurrent processes, budget 0, Retry-After forms, cooldown longer than budget, superseded fetches, unknown-outcome diary add)
-- [ ] run full test suite: `uv run pytest`
-- [ ] run `uv run ruff check` and `uv run ruff format --check`
-- [ ] verify every new branch in `pacing.py`, `listcache.py` and `_send` is covered by a test
+- [x] verify all requirements from Overview are implemented
+- [x] verify edge cases are handled (corrupt state, concurrent processes, budget 0, Retry-After forms, cooldown longer than budget, superseded fetches, unknown-outcome diary add)
+- [x] run full test suite: `uv run pytest`
+- [x] run `uv run ruff check` and `uv run ruff format --check`
+- [x] verify every new branch in `pacing.py`, `listcache.py` and `_send` is covered by a test
 
 ### Task 8: [Final] Update documentation
 - [ ] update README.md: rate limiting and backoff, `LBX_RATE`, `LBX_BURST`, `LBX_MAX_WAIT`, `--max-wait` (covers only throttle waits), `--refresh`, `source`/`as_of`, `retry_after_seconds`

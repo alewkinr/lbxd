@@ -258,3 +258,27 @@ def test_a_local_pacer_error_after_a_successful_write_does_not_fail(tmp_path):
     pacer.report = flaky
     client.post_json("/film/seven-samurai/add-to-watchlist/", lambda t: {"__csrf": t}, "add")
     assert session.count("POST", ADD_URL) == 1
+
+
+def test_redirect_without_location_is_returned(tmp_path):
+    redirect = FakeResponse(302)
+    client, session, _ = client_for(tmp_path, {("GET", MOVIE_URL): redirect})
+    client._warmed = True
+    assert client.get(MOVIE_URL) is redirect
+    assert len(session.calls) == 1
+
+
+def test_a_cookie_cache_write_error_after_an_authed_request_does_not_fail(tmp_path):
+    def rotate(session):
+        session.cookies["rotated"] = "new"
+        return FakeResponse(200, json_data=OK_JSON)
+
+    cached_session(tmp_path)
+    client, session, _ = client_for(tmp_path, {("POST", ADD_URL): rotate})
+
+    def broken():
+        raise OSError("read-only")
+
+    client._save_cookies = broken
+    client.post_json("/film/seven-samurai/add-to-watchlist/", lambda t: {"__csrf": t}, "add")
+    assert session.count("POST", ADD_URL) == 1
