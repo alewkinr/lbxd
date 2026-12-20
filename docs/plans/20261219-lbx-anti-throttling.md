@@ -215,15 +215,15 @@
 - Modify: `src/lbx/config.py`
 - Create: `tests/test_pacing.py`
 
-- [ ] move the cross-platform `_lock`/`_unlock`/locked-file helper out of `export.py` into `src/lbx/filelock.py` and use it from `export.py` (behaviour and existing export lock tests unchanged)
-- [ ] add settings readers to `config.py`: `pacing_rate()`, `pacing_burst()`, `max_wait()` from `LBX_RATE`, `LBX_BURST`, `LBX_MAX_WAIT` with defaults and range validation (`UsageError`)
-- [ ] create `pacing.py` with `Budget`, `parse_retry_after` and the `Pacer` class: state file `pacing.json` + `pacing.lock` via `filelock`, load/modify/save with atomic replace, version check, fresh state on missing or corrupt files
-- [ ] implement `acquire`: forgiveness first, token-bucket refill from `refilled_at`, burst cap, halved rate while strikes remain, jitter, write spacing (pacing waits not charged to the budget), cooldown wait charged to the budget, `BlockedError(msg, {"retry_after_seconds": n})` when it exceeds the budget; sleep outside the lock
-- [ ] implement the login gate (per account key, 300 s window, one re-login per process allowed only for an expired cached session, attempt recorded before returning), `report` (forgiveness first, strikes, 30 s to 600 s cooldown, Retry-After cap 3600 s) and `retry_after` (longest active constraint)
-- [ ] write tests with fake clocks and sleep: burst then pacing, refill, jitter bounds, write spacing, pacing waits never charged to the budget, cooldown doubling and cap, Retry-After honoured and capped, elapsed-time forgiveness before acquire and before report, halved rate while striking, budget refusal with `retry_after_seconds`, `retry_after` picks the longest constraint (cooldown vs tokens vs write spacing vs login window), login gate including the single re-login, corrupt/missing/wrong-version state, settings validation
-- [ ] write `parse_retry_after` tests: delay-seconds, HTTP-date, past date, malformed, negative
-- [ ] write a concurrency test: two `Pacer` instances on one tmp dir share tokens and cooldown; one test with two real processes acquiring from the same dir never exceeds the burst
-- [ ] run tests - must pass before next task
+- [x] move the cross-platform `_lock`/`_unlock`/locked-file helper out of `export.py` into `src/lbx/filelock.py` and use it from `export.py` (behaviour and existing export lock tests unchanged)
+- [x] add settings readers to `config.py`: `pacing_rate()`, `pacing_burst()`, `max_wait()` from `LBX_RATE`, `LBX_BURST`, `LBX_MAX_WAIT` with defaults and range validation (`UsageError`)
+- [x] create `pacing.py` with `Budget`, `parse_retry_after` and the `Pacer` class: state file `pacing.json` + `pacing.lock` via `filelock`, load/modify/save with atomic replace, version check, fresh state on missing or corrupt files
+- [x] implement `acquire`: forgiveness first, token-bucket refill from `refilled_at`, burst cap, halved rate while strikes remain, jitter, write spacing (pacing waits not charged to the budget), cooldown wait charged to the budget, `BlockedError(msg, {"retry_after_seconds": n})` when it exceeds the budget; sleep outside the lock
+- [x] implement the login gate (per account key, 300 s window, one re-login per process allowed only for an expired cached session, attempt recorded before returning), `report` (forgiveness first, strikes, 30 s to 600 s cooldown, Retry-After cap 3600 s) and `retry_after` (longest active constraint)
+- [x] write tests with fake clocks and sleep: burst then pacing, refill, jitter bounds, write spacing, pacing waits never charged to the budget, cooldown doubling and cap, Retry-After honoured and capped, elapsed-time forgiveness before acquire and before report, halved rate while striking, budget refusal with `retry_after_seconds`, `retry_after` picks the longest constraint (cooldown vs tokens vs write spacing vs login window), login gate including the single re-login, corrupt/missing/wrong-version state, settings validation
+- [x] write `parse_retry_after` tests: delay-seconds, HTTP-date, past date, malformed, negative
+- [x] write a concurrency test: two `Pacer` instances on one tmp dir share tokens and cooldown; one test with two real processes acquiring from the same dir never exceeds the burst
+- [x] run tests - must pass before next task
 
 ### Task 2: Route every Letterboxd request through the pacer
 

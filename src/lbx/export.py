@@ -14,7 +14,6 @@ import math
 import os
 import shutil
 import tempfile
-import time
 import zipfile
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
@@ -22,22 +21,13 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
-from lbx.output import LbxError, UpstreamChangedError
-
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - not on POSIX
-    fcntl = None  # type: ignore[assignment]
-try:
-    import msvcrt
-except ImportError:  # pragma: no cover - not on Windows
-    msvcrt = None  # type: ignore[assignment]
+from lbx import filelock
+from lbx.output import UpstreamChangedError
 
 META_NAME = "meta.json"
 LOCK_NAME = "export.lock"
 STALE_MARKER = "export.stale"
 STARTED_NAME = "export.started"  # when the installed export's download began
-LOCK_TIMEOUT = 60.0  # seconds to wait for the lock where only exclusive locks exist
 MAX_AGE = timedelta(hours=24)
 MAX_UNCOMPRESSED = 256 * 1024 * 1024  # cap on the extracted CSV bytes (zip-bomb guard)
 
@@ -65,33 +55,6 @@ def export_dir(account_dir: Path) -> Path:
     return account_dir / "export"
 
 
-def _lock(handle: io.TextIOWrapper, *, exclusive: bool) -> None:
-    """Take the lock on an open lock file (blocking)."""
-    if fcntl is not None:
-        fcntl.flock(handle, fcntl.LOCK_EX if exclusive else fcntl.LOCK_SH)
-        return
-    if msvcrt is not None:  # no shared locks here: readers take it exclusively
-        deadline = time.monotonic() + LOCK_TIMEOUT
-        while True:
-            handle.seek(0)
-            try:
-                msvcrt.locking(handle.fileno(), msvcrt.LK_NBLCK, 1)
-                return
-            except OSError:
-                if time.monotonic() > deadline:
-                    raise LbxError("Timed out waiting for the export lock") from None
-                time.sleep(0.05)
-    raise LbxError("File locking is not available on this platform")
-
-
-def _unlock(handle: io.TextIOWrapper) -> None:
-    if fcntl is not None:
-        fcntl.flock(handle, fcntl.LOCK_UN)
-    elif msvcrt is not None:
-        handle.seek(0)
-        msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
-
-
 @contextlib.contextmanager
 def _locked(account_dir: Path, *, exclusive: bool) -> Iterator[None]:
     """Advisory lock on the account's export: readers share it, the directory swap and
@@ -100,13 +63,8 @@ def _locked(account_dir: Path, *, exclusive: bool) -> Iterator[None]:
     if not exclusive and not account_dir.is_dir():
         yield  # nothing to protect: no export was ever installed
         return
-    account_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
-    with (account_dir / LOCK_NAME).open("a") as handle:
-        _lock(handle, exclusive=exclusive)
-        try:
-            yield
-        finally:
-            _unlock(handle)
+    with filelock.locked(account_dir / LOCK_NAME, exclusive=exclusive):
+        yield
 
 
 def _read_stamp(path: Path) -> datetime | None:

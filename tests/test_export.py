@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 from conftest import FIXTURES, FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, export
+from lbx import cli, export, filelock
 from lbx.cli import main
 from lbx.letterboxd import LetterboxdClient
 from lbx.output import AuthError, BlockedError, LbxError, UpstreamChangedError
@@ -475,8 +475,8 @@ def test_non_finite_ratings_are_not_ratings(tmp_path):
 
 
 def test_locking_is_never_silently_skipped(tmp_path, monkeypatch):
-    monkeypatch.setattr(export, "fcntl", None)
-    monkeypatch.setattr(export, "msvcrt", None)
+    monkeypatch.setattr(filelock, "fcntl", None)
+    monkeypatch.setattr(filelock, "msvcrt", None)
     with pytest.raises(LbxError), export._locked(tmp_path, exclusive=True):
         pytest.fail("lock should not be granted")
 
@@ -491,8 +491,8 @@ def test_windows_style_locking_is_used_without_fcntl(tmp_path, monkeypatch):
         def locking(fd, mode, nbytes):
             calls.append(mode)
 
-    monkeypatch.setattr(export, "fcntl", None)
-    monkeypatch.setattr(export, "msvcrt", FakeMsvcrt)
+    monkeypatch.setattr(filelock, "fcntl", None)
+    monkeypatch.setattr(filelock, "msvcrt", FakeMsvcrt)
     installed(tmp_path)
     export.read_export(tmp_path)
     assert calls and calls[0] == 2 and calls[-1] == 0 and calls.count(2) == calls.count(0)
