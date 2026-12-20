@@ -142,22 +142,39 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.live)
 
 
-@pytest.fixture
-def public_client():
+@pytest.fixture(scope="session")
+def live_pacing_dir(tmp_path_factory):
+    """One throwaway pacing directory for the whole live run: the real pacer, but never the
+    user's shared pacing state."""
+    return tmp_path_factory.mktemp("live-pacing")
+
+
+@pytest.fixture(scope="session")
+def live_account_dir(tmp_path_factory):
+    """One throwaway account directory: the live suite never touches the user's real caches."""
+    return tmp_path_factory.mktemp("live-account")
+
+
+@pytest.fixture(scope="session")
+def public_client(live_pacing_dir):
     from lbx.letterboxd import LetterboxdClient
+    from lbx.letterboxd.pacing import Pacer
 
-    return LetterboxdClient()
+    return LetterboxdClient(pacer=Pacer(live_pacing_dir))
 
 
-@pytest.fixture
-def authed_client(tmp_path):
+@pytest.fixture(scope="session")
+def authed_client(live_pacing_dir, live_account_dir):
+    """One client (so one login) for the whole run, sharing the pacer and cookie cache."""
     from lbx import config
     from lbx.letterboxd import LetterboxdClient
+    from lbx.letterboxd.pacing import Pacer
     from lbx.output import AuthError
 
     try:
         user, password = config.get_credentials()  # exactly what the CLI would send
     except AuthError:
         pytest.skip("LBX_USERNAME / LBX_PASSWORD not set")
-    # throwaway account dir: the live suite never touches the user's real caches
-    return LetterboxdClient(user, password, account_dir=tmp_path)
+    return LetterboxdClient(
+        user, password, account_dir=live_account_dir, pacer=Pacer(live_pacing_dir)
+    )

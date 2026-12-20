@@ -305,11 +305,11 @@
 - Modify: `tests/live/test_live_readonly.py`
 - Modify: `tests/live/test_live_write.py`
 
-- [ ] make the live clients session-scoped with `tmp_path_factory`: one tmp account dir and one tmp pacing dir, shared by `public_client` and `authed_client`; one login per run; replace the explicit `login()` in `test_live_readonly.py` with session reuse
-- [ ] in the write test, fetch the watchlist pages once per state check and run the raw scan and the parser on the same HTML
-- [ ] restructure the write test's teardown to attempt the removal first, then verify; on any cleanup failure (block, timeout, exhausted budget) report the slug that may remain on the watchlist
-- [ ] add a live check that reports whether `__cf_bm` or `cf_clearance` is set and, if so, that it is present in `session.json` after a later request (informational, never failing)
-- [ ] run the unit suite (live tests are run manually, see Post-Completion)
+- [x] make the live clients session-scoped with `tmp_path_factory`: one tmp account dir and one tmp pacing dir, shared by `public_client` and `authed_client`; one login per run; replace the explicit `login()` in `test_live_readonly.py` with session reuse
+- [x] in the write test, fetch the watchlist pages once per state check and run the raw scan and the parser on the same HTML
+- [x] restructure the write test's teardown to attempt the removal first, then verify; on any cleanup failure (block, timeout, exhausted budget) report the slug that may remain on the watchlist
+- [x] add a live check that reports whether `__cf_bm` or `cf_clearance` is set and, if so, that it is present in `session.json` after a later request (informational, never failing)
+- [x] run the unit suite (live tests are run manually, see Post-Completion)
 
 ### Task 7: Verify acceptance criteria
 - [ ] verify all requirements from Overview are implemented

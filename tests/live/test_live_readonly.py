@@ -1,5 +1,6 @@
 """Read-only smoke checks against real Letterboxd/TMDB (run with `pytest -m live`)."""
 
+import json
 import os
 import re
 
@@ -29,12 +30,12 @@ def test_tmdb_id_resolves_to_slug(public_client):
 
 
 def test_login_and_first_list_pages(authed_client):
-    authed_client.login()
-    assert authed_client.session_path is not None
+    # no explicit login(): the session-scoped client logs in on its first authed request
     watchlist = authed_client.watchlist_list(limit=1)
     diary = authed_client.diary_list(limit=1)
     # an empty account legitimately yields empty lists; otherwise fields must parse
     assert len(watchlist) <= 1 and len(diary) <= 1
+    assert authed_client.session_path is not None and authed_client.session_path.exists()
     for movie in watchlist:
         assert movie.slug and movie.title and movie.url.endswith(f"/film/{movie.slug}/")
     for entry in diary:
@@ -47,6 +48,23 @@ def test_watchlist_list_parses_movies(authed_client):
     movies = authed_client.watchlist_list(limit=5)
     assert all(m.slug and m.title for m in movies)
     assert all(m.year is None or 1850 < m.year < 2200 for m in movies)
+
+
+def test_cloudflare_cookies_are_cached(authed_client, capsys):
+    """Informational: report whether Cloudflare cookies are set and persisted. Never fails."""
+    authed_client.watchlist_list(limit=1)  # a later request, after the cookies were issued
+    names = {c["name"] for c in authed_client._cookie_records()}
+    interesting = sorted(names & {"__cf_bm", "cf_clearance"})
+    if not interesting:
+        print("cloudflare cookies: none set")
+        return
+    try:
+        cached = json.loads(authed_client.session_path.read_text())
+        saved = {c.get("name") for c in cached.get("cookies", [])}
+    except (OSError, ValueError, AttributeError):
+        saved = set()
+    for name in interesting:
+        print(f"cloudflare cookie {name}: set, in session.json: {name in saved}")
 
 
 @pytest.fixture
