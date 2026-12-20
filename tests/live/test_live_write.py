@@ -20,29 +20,47 @@ _SLUG_ATTR = re.compile(r"""data-item-slug=["']([^"']+)["']""")
 _NEXT_LINK = re.compile(r"""<a[^>]*class=["'][^"']*\bnext\b""")
 
 
-def watchlist_state(client) -> tuple[set[str], set[str]]:
-    """(raw scan slugs, parser slugs) from one fetch of each watchlist page: both read the
-    same HTML, so they can only disagree because of the parser."""
+MAX_PAGES = 200
+
+
+def watchlist_state(client) -> tuple[set[str], set[str], bool]:
+    """(raw scan slugs, parser slugs, complete) from one fetch of each watchlist page: both
+    read the same HTML, so they can only disagree because of the parser. `complete` is True
+    only when every page was read to a last page on which the parser and the raw scan agree
+    that there is no next page; any doubt (disagreement, page cap) makes it False."""
     raw: set[str] = set()
     parsed: set[str] = set()
-    page = 1
-    while True:
+    for page in range(1, MAX_PAGES + 1):
         res = client._authed_page(f"/{quote(client.username, safe='')}/watchlist/page/{page}/", "x")
         found = set(_SLUG_ATTR.findall(res.text))
         raw |= found
         movies, has_next = parse_watchlist_page(res.text)
         parsed |= {m.slug for m in movies}
-        if not found or not _NEXT_LINK.search(res.text):
-            return raw, parsed
-        page += 1
+        raw_next = bool(_NEXT_LINK.search(res.text))
+        if raw_next != has_next:
+            return raw, parsed, False  # pagination markup the two readers see differently
+        if not has_next:
+            # a last page without movies is an unreadable page, not proof of the end
+            return raw, parsed, bool(found) and bool(movies)
+        if not found:
+            return raw, parsed, False  # a "next" page with no movies: do not trust the scan
+    return raw, parsed, False
 
 
 @pytest.fixture
 def watchlist_slot(authed_client):
-    """Yield a slug not on the watchlist; teardown removes it and checks the start state."""
+    """Yield a slug not on the watchlist; teardown removes it and checks the start state.
+
+    Nothing is written unless the start-state scan was complete, so the teardown can only
+    ever remove the slug this test added."""
     if os.environ.get("LBX_LIVE_WRITE") != "1":
         pytest.skip("LBX_LIVE_WRITE=1 not set")
-    start, parsed = watchlist_state(authed_client)
+    start, parsed, complete = watchlist_state(authed_client)
+    if not complete:
+        pytest.skip("watchlist scan incomplete: refusing to write against an unknown state")
+    if not start or not parsed:
+        # an empty result is indistinguishable from renamed markup on a populated page
+        pytest.skip("watchlist scan found no movie: start state cannot be established")
     # fail before any write when the parser and the raw scan disagree about the start state
     assert parsed == start, "watchlist parser disagrees with page"
     slug = next((s for s in CANDIDATES if s not in start), None)
@@ -52,13 +70,15 @@ def watchlist_slot(authed_client):
         yield slug
     finally:
         problems: list[str] = []
-        try:  # removal first: the slug was not on the list at the start, so this is safe
+        try:  # removal first: the slug was not on the (completely scanned) start list
             authed_client.watchlist_remove(slug)
         except Exception as exc:  # block, timeout, exhausted budget ...
             problems.append(f"removal failed ({type(exc).__name__})")
         try:
-            end, _ = watchlist_state(authed_client)
-            if end != start:
+            end, _, end_complete = watchlist_state(authed_client)
+            if not end_complete:
+                problems.append("end-state scan incomplete")
+            elif end != start:
                 problems.append("watchlist not restored to its starting state")
         except Exception as exc:
             problems.append(f"verification failed ({type(exc).__name__})")
@@ -70,10 +90,10 @@ def watchlist_slot(authed_client):
 
 def test_watchlist_add_then_remove(authed_client, watchlist_slot):
     authed_client.watchlist_add(watchlist_slot)
-    raw, parsed = watchlist_state(authed_client)
+    raw, parsed, _ = watchlist_state(authed_client)
     assert watchlist_slot in raw
     assert watchlist_slot in parsed
     authed_client.watchlist_remove(watchlist_slot)
-    raw, parsed = watchlist_state(authed_client)
+    raw, parsed, _ = watchlist_state(authed_client)
     assert watchlist_slot not in raw
     assert watchlist_slot not in parsed

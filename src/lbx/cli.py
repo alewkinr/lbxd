@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import math
 import os
 import sys
 import traceback
@@ -14,7 +13,8 @@ from curl_cffi.requests.exceptions import RequestException
 
 from lbx import __version__, config, export
 from lbx.export import ExportData
-from lbx.letterboxd import LetterboxdClient, session
+from lbx.exportread import watchlist_offline
+from lbx.letterboxd import LetterboxdClient, cooldown_details
 from lbx.letterboxd.pacing import Budget
 from lbx.moviecache import MovieCache
 from lbx.output import BlockedError, LbxError, Status, UsageError, emit, fail
@@ -123,7 +123,8 @@ def watchlist_list(
     refresh: bool = REFRESH_OPTION,
 ) -> None:
     """List the watchlist (`truncated` is true when more movies exist)."""
-    read = make_client(authenticated=True).watchlist_read(limit, refresh)
+    client = make_client(authenticated=True)
+    read = client.watchlist_read(limit, refresh, watchlist_offline(client))
     movies, truncated = _page(read.items, limit)
     emit(
         Status.OK,
@@ -260,15 +261,6 @@ def _print_frames(exc: BaseException) -> None:
         current = current.__cause__ or current.__context__
 
 
-def _cooldown_details() -> dict[str, int]:
-    """`retry_after_seconds` while a shared throttle cooldown is active, else nothing."""
-    try:
-        left = session.default_pacer().cooldown_remaining()
-    except Exception:  # best effort: a local state problem must not hide the real error
-        return {}
-    return {"retry_after_seconds": math.ceil(left)} if left > 0 else {}
-
-
 def _error_for(exc: Exception) -> LbxError:
     """Map an unexpected exception to the error reported for it."""
     # Click usage errors (typer vendors click, so match structurally).
@@ -280,7 +272,7 @@ def _error_for(exc: Exception) -> LbxError:
     if os.environ.get("LBX_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
         _print_frames(exc)
     if isinstance(exc, RequestException):
-        return BlockedError(f"Network request failed ({type(exc).__name__})", _cooldown_details())
+        return BlockedError(f"Network request failed ({type(exc).__name__})", cooldown_details())
     return LbxError(f"Unexpected error ({type(exc).__name__})")
 
 

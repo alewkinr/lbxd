@@ -147,7 +147,10 @@ def test_session_dir_is_private_and_write_is_atomic(tmp_path):
     client, _ = make_client(account, {("POST", LOGIN_URL): login_ok()})
     client.login()
     assert stat.S_IMODE(account.stat().st_mode) == 0o700
-    assert [p.name for p in account.iterdir()] == ["session.json"]  # no temp file left
+    assert sorted(p.name for p in account.iterdir()) == [
+        "session.json",
+        "session.lock",
+    ]  # no temp file left
 
 
 def test_concurrent_saves_use_distinct_temp_files(tmp_path, monkeypatch):
@@ -156,7 +159,7 @@ def test_concurrent_saves_use_distinct_temp_files(tmp_path, monkeypatch):
     temps = []
     real_replace = __import__("os").replace
     monkeypatch.setattr(
-        "lbx.letterboxd.session.os.replace", lambda a, b: (temps.append(a), real_replace(a, b))
+        "lbx.filelock.os.replace", lambda a, b: (temps.append(a), real_replace(a, b))
     )
     client._save_cookies()
     client._save_cookies()
@@ -542,3 +545,52 @@ def test_real_challenge_marker_is_blocked(tmp_path):
     client, _ = make_client(tmp_path, {("GET", MOVIE_URL): FakeResponse(200, page)})
     with pytest.raises(BlockedError):
         client.get_movie("seven-samurai")
+
+
+def test_cross_origin_redirect_does_not_forward_caller_headers(tmp_path):
+    start = "https://letterboxd.com/film/seven-samurai/"
+    other = "https://other.example/x"
+    routes = {
+        ("GET", start): FakeResponse(302, headers={"Location": other}),
+        ("GET", other): FakeResponse(200, "<html></html>"),
+    }
+    client, session = make_client(tmp_path, routes)
+    client._send("GET", start, kind="read", retry=False, headers={"Authorization": "secret"})
+    first, second = [c for c in session.calls if c[1] in (start, other)]
+    assert first[2]["headers"] == {"Authorization": "secret"}
+    assert "headers" not in second[2]
+
+
+def test_cf_mitigated_challenge_with_a_plain_body_is_a_throttle(tmp_path):
+    challenge = FakeResponse(200, "<html>ok</html>", headers={"cf-mitigated": "challenge"})
+    client, _ = make_client(tmp_path, {("GET", "https://letterboxd.com/film/ran/"): challenge})
+    with pytest.raises(BlockedError):
+        client.get("/film/ran/")
+
+
+def test_write_answered_with_a_server_error_drops_the_watchlist_cache(tmp_path):
+    from lbx import listcache
+
+    cache = listcache.ListCache(tmp_path, "watchlist")
+    cache.store([{"slug": "x"}], complete=True, since=None, generation=0)
+    client, _ = make_client(
+        tmp_path,
+        {
+            ("POST", LOGIN_URL): login_ok(),
+            ("GET", "https://letterboxd.com/film/seven-samurai/"): FakeResponse(
+                200, load_fixture("movie_seven_samurai.html")
+            ),
+            ("POST", ADD_URL): FakeResponse(500, "oops"),
+        },
+    )
+    with pytest.raises(Exception, match="HTTP 500"):
+        client.watchlist_add("seven-samurai")
+    assert cache.serve(1) is None
+
+
+def test_missing_account_parents_are_private(tmp_path):
+    from lbx import filelock
+
+    with filelock.locked(tmp_path / "accounts" / "a-1" / "lists" / "w.lock"):
+        pass
+    assert stat.S_IMODE((tmp_path / "accounts" / "a-1").stat().st_mode) == 0o700

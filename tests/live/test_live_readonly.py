@@ -52,19 +52,26 @@ def test_watchlist_list_parses_movies(authed_client):
 
 def test_cloudflare_cookies_are_cached(authed_client, capsys):
     """Informational: report whether Cloudflare cookies are set and persisted. Never fails."""
-    authed_client.watchlist_list(limit=1)  # a later request, after the cookies were issued
+    try:
+        authed_client.watchlist_list(limit=1)  # a later request, after the cookies were issued
+    except Exception as exc:  # informational: a failing request must not fail the check
+        with capsys.disabled():
+            print(f"cloudflare cookies: request failed ({type(exc).__name__})")
+        return
     names = {c["name"] for c in authed_client._cookie_records()}
     interesting = sorted(names & {"__cf_bm", "cf_clearance"})
     if not interesting:
-        print("cloudflare cookies: none set")
+        with capsys.disabled():
+            print("cloudflare cookies: none set")
         return
     try:
         cached = json.loads(authed_client.session_path.read_text())
         saved = {c.get("name") for c in cached.get("cookies", [])}
     except (OSError, ValueError, AttributeError):
         saved = set()
-    for name in interesting:
-        print(f"cloudflare cookie {name}: set, in session.json: {name in saved}")
+    with capsys.disabled():
+        for name in interesting:
+            print(f"cloudflare cookie {name}: set, in session.json: {name in saved}")
 
 
 @pytest.fixture

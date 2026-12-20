@@ -5,6 +5,7 @@ import json
 import pytest
 import typer
 from conftest import FakeResponse, FakeSession, load_fixture
+from curl_cffi.requests.exceptions import RequestException
 
 from lbx import cli, config
 from lbx.cli import main
@@ -262,7 +263,7 @@ def test_max_wait_zero_with_cooldown_fails_fast_and_sends_nothing(paced, capsys)
     assert code == 6 and out == ""
     error = json.loads(err)["error"]
     assert error["code"] == "blocked"
-    assert error["details"]["retry_after_seconds"] == 30
+    assert error["details"]["retry_after_seconds"] == 31  # cooldown, then one halved-rate token
     assert fake.calls == []
 
 
@@ -278,7 +279,7 @@ def test_max_wait_from_environment(paced, monkeypatch, capsys):
     pacer.report(True)
     monkeypatch.setenv("LBX_MAX_WAIT", "0")
     code, _, err = run(["movie", "seven-samurai"], capsys)
-    assert code == 6 and json.loads(err)["error"]["details"]["retry_after_seconds"] == 30
+    assert code == 6 and json.loads(err)["error"]["details"]["retry_after_seconds"] == 31
 
 
 def test_cooldown_within_the_budget_is_waited_out(paced, capsys):
@@ -286,7 +287,9 @@ def test_cooldown_within_the_budget_is_waited_out(paced, capsys):
     pacer.report(True)
     main(["--max-wait", "60", "movie", "seven-samurai"])
     assert fake.count("GET", MOVIE_URL) == 1
-    assert pacer.fake_clock.sleeps == [30.0]
+    sleeps = pacer.fake_clock.sleeps
+    assert sleeps[0] == 30.0  # the cooldown, then only short pacing waits: the bucket is empty
+    assert all(x < 5 for x in sleeps[1:])
 
 
 def test_a_long_run_of_paced_requests_does_not_exhaust_the_budget(tmp_path):
@@ -298,12 +301,12 @@ def test_a_long_run_of_paced_requests_does_not_exhaust_the_budget(tmp_path):
         {("GET", MOVIE_URL): FakeResponse(200, load_fixture("movie_seven_samurai.html"))}
     )
     pacer = no_wait_pacer(tmp_path, rate=1.0, burst=1)
-    budget = Budget(1)
+    budget = Budget(0)  # any pacing wait charged to it would raise BlockedError
     client = LetterboxdClient(session=fake, pacer=pacer, budget=budget)
     for _ in range(30):
         client.get_movie("seven-samurai")
     assert pacer.fake_clock.sleeps  # it did wait for tokens
-    assert budget.remaining() == 1
+    assert budget.remaining() == 0
 
 
 @pytest.mark.parametrize("value", ["abc", "-1", "3601", "nan"])
@@ -345,7 +348,7 @@ def test_network_error_carries_retry_after_when_a_cooldown_is_active(paced, caps
     code, _, err = run_app(slow, capsys)
     payload = json.loads(err)
     assert code == 6
-    assert payload["error"]["details"] == {"retry_after_seconds": 30}
+    assert payload["error"]["details"] == {"retry_after_seconds": 31}  # cooldown + token refill
     assert set(payload) == {"status", "error"}
     assert set(payload["error"]) == {"code", "message", "details"}
 
@@ -364,3 +367,23 @@ def test_one_budget_is_shared_by_every_client_of_an_invocation(paced):
     cli.root(version=False, max_wait="5")
     first, second = cli.make_client(), cli.make_client()
     assert first.budget is second.budget and first.budget.seconds == 5
+
+
+def test_shared_budget_falls_back_to_the_environment_when_the_callback_did_not_run(
+    monkeypatch,
+):
+    monkeypatch.setattr(cli, "_budget", None)
+    monkeypatch.setenv("LBX_MAX_WAIT", "42")
+    assert cli._shared_budget().seconds == 42
+    assert cli._shared_budget() is cli._shared_budget()  # one budget per invocation
+
+
+def test_cooldown_details_is_empty_when_the_pacer_state_is_unusable(monkeypatch):
+    from lbx.letterboxd import session as lb_session
+
+    def broken():
+        raise OSError("read-only")
+
+    monkeypatch.setattr(lb_session, "default_pacer", broken)
+    err = cli._error_for(RequestException("boom"))
+    assert err.code == "blocked" and not err.details

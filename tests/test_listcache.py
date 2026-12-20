@@ -5,7 +5,7 @@ import json
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, listcache
+from lbx import cli, filelock, listcache
 from lbx.cli import main
 from lbx.letterboxd import LetterboxdClient
 from lbx.listcache import ListCache
@@ -35,7 +35,7 @@ T0 = 1_766_000_000.0
 @pytest.fixture
 def clock(monkeypatch):
     state = {"now": T0}
-    monkeypatch.setattr(listcache, "_now", lambda: state["now"])
+    monkeypatch.setattr(listcache, "now", lambda: state["now"])
     return state
 
 
@@ -211,17 +211,16 @@ def test_fetch_superseded_by_a_write_is_not_stored(tmp_path, clock):
     client.watchlist_list = fetch  # type: ignore[method-assign]
     assert client.watchlist_read(5).source == "live"
     assert cache.serve(6) is None
-    assert cache.store([], complete=True, since=None, generation=cache.generation())
+    assert cache.store([], complete=True, since=None, generation=cache.snapshot()[0])
 
 
 def test_every_write_bumps_the_generation(tmp_path, clock):
     cache = ListCache(tmp_path, "watchlist")
-    assert cache.generation() == 0
+    assert cache.snapshot() == (0, None)
     cache.prepend({"slug": "a"})
     cache.remove("a")
     cache.drop()
-    assert cache.generation() == 3
-    assert cache.fetched_at() is None
+    assert cache.snapshot() == (3, None)
 
 
 # --- write-through -----------------------------------------------------------------
@@ -256,7 +255,7 @@ def test_diary_add_clears_both_caches(tmp_path, clock):
     assert client.diary_read(None, 10).source == "live"
 
 
-def test_unknown_outcome_diary_add_clears_only_the_diary_cache(tmp_path, clock):
+def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock):
     from curl_cffi.requests.exceptions import Timeout
 
     def timeout(_session):
@@ -269,7 +268,7 @@ def test_unknown_outcome_diary_add_clears_only_the_diary_cache(tmp_path, clock):
         client.diary_add("seven-samurai")
     assert exc.value.details["outcome"] == "unknown"
     assert client.diary_read(None, 10).source == "live"
-    assert client.watchlist_read(10).source == "cache"
+    assert client.watchlist_read(10).source == "live"  # the entry may have unlisted it
 
 
 def test_failing_cache_write_does_not_fail_a_saved_write(tmp_path, clock, monkeypatch):
@@ -319,3 +318,211 @@ def test_cli_lists_report_source_and_as_of_and_accept_refresh(tmp_path, clock, m
     assert second["source"] == "cache" and second["entries"] == first["entries"]
     main(["diary", "list", "--refresh", "--limit", "2"])
     assert json.loads(capsys.readouterr().out)["source"] == "live"
+
+
+def test_a_corrupt_cache_is_repaired_by_the_next_live_read(tmp_path, clock):
+    client, session = make_client(tmp_path)
+    client.watchlist_read(10)
+    path = tmp_path / "lists" / "watchlist.json"
+    data = json.loads(path.read_text())
+    data["items"] = [{"slug": "x"}]
+    path.write_text(json.dumps(data))
+    assert client.watchlist_read(10).source == "live"
+    assert client.watchlist_read(10).source == "cache"  # the live read overwrote the bad entry
+
+
+def test_saved_cache_file_is_private_and_leaves_no_temp_file(tmp_path, clock):
+    client, _ = make_client(tmp_path)
+    client.watchlist_read(10)
+    files = list((tmp_path / "lists").iterdir())
+    assert not [f for f in files if f.name.endswith(".tmp")]
+    assert (tmp_path / "lists" / "watchlist.json").stat().st_mode & 0o777 == 0o600
+
+
+def test_a_failed_save_removes_its_temp_file(tmp_path, monkeypatch):
+    cache = ListCache(tmp_path, listcache.WATCHLIST)
+    monkeypatch.setattr(filelock.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("disk")))
+    with pytest.raises(OSError):
+        cache.store([], complete=True, since=None, generation=0, fetched_at=T0)
+    assert [f for f in (tmp_path / "lists").iterdir() if f.name.endswith(".tmp")] == []
+
+
+def test_unknown_stored_version_is_a_miss(tmp_path, clock):
+    client, _ = make_client(tmp_path)
+    client.watchlist_read(10)
+    path = tmp_path / "lists" / "watchlist.json"
+    data = json.loads(path.read_text())
+    data["version"] = 99
+    path.write_text(json.dumps(data))
+    assert ListCache(tmp_path, listcache.WATCHLIST).serve(1, at=T0) is None
+
+
+def test_partly_valid_stored_items_are_a_miss(tmp_path):
+    cache = ListCache(tmp_path, listcache.WATCHLIST)
+    cache.store([{"slug": "a"}], complete=True, since=None, generation=0, fetched_at=T0)
+    path = tmp_path / "lists" / "watchlist.json"
+    data = json.loads(path.read_text())
+    data["items"] = [{"slug": "a"}, "not a dict"]
+    path.write_text(json.dumps(data))
+    assert cache.serve(1, at=T0) is None
+
+
+def test_ttl_boundary_and_limit_boundary(tmp_path):
+    cache = ListCache(tmp_path, listcache.WATCHLIST)
+    items = [{"slug": "a"}, {"slug": "b"}]
+    cache.store(items, complete=False, since=None, generation=0, fetched_at=T0)
+    assert cache.serve(2, at=T0 + listcache.TTL) is not None  # exactly 15 minutes old
+    assert cache.serve(2, at=T0 + listcache.TTL + 1) is None
+    assert cache.serve(2, at=T0) is not None  # limit equal to the stored count
+    assert cache.serve(3, at=T0) is None  # a longer prefix is needed to show the cut
+
+
+def test_snapshot_reads_generation_and_fetch_time_together(tmp_path):
+    cache = ListCache(tmp_path, listcache.WATCHLIST)
+    assert cache.snapshot() == (0, None)
+    cache.store([], complete=True, since=None, generation=0, fetched_at=T0)
+    cache.prepend({"slug": "a"})
+    assert cache.snapshot() == (1, T0)
+
+
+def test_concurrent_writers_in_real_processes_lose_no_update(tmp_path):
+    import subprocess
+    import sys
+    import textwrap
+
+    script = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        from lbx.listcache import ListCache
+
+        cache = ListCache(Path(sys.argv[1]), "watchlist")
+        for i in range(15):
+            cache.prepend({"slug": f"{sys.argv[2]}-{i}"})
+        """
+    )
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, str(tmp_path), name], stderr=subprocess.PIPE
+        )
+        for name in ("a", "b", "c")
+    ]
+    for proc in procs:
+        assert proc.wait(timeout=60) == 0, proc.stderr.read()
+    stored = json.loads((tmp_path / "lists" / "watchlist.json").read_text())
+    assert len(stored["items"]) == 45 and stored["generation"] == 45
+
+
+def test_an_older_fetch_stored_late_does_not_replace_a_newer_one(tmp_path):
+    cache = ListCache(tmp_path, "watchlist")
+    generation = cache.snapshot()[0]
+    assert cache.store(
+        [{"slug": "new"}], complete=True, since=None, generation=generation, fetched_at=T0 + 10
+    )
+    assert not cache.store(
+        [{"slug": "old"}], complete=True, since=None, generation=generation, fetched_at=T0
+    )
+    assert cache.serve(1, at=T0 + 11) == ([{"slug": "new"}], T0 + 10)
+
+
+def test_an_oversized_integer_timestamp_is_a_miss(tmp_path):
+    cache = ListCache(tmp_path, "watchlist")
+    path = tmp_path / "lists" / "watchlist.json"
+    path.parent.mkdir(parents=True)
+    path.write_text('{"version": 1, "generation": 0, "fetched_at": ' + "9" * 400 + ', "items": []}')
+    assert cache.snapshot() == (0, None)
+    cache.drop()  # invalidation must not raise either
+
+
+def test_a_newer_export_wins_over_a_valid_cached_prefix(tmp_path, clock):
+    client, _ = make_client(tmp_path)
+    assert client.watchlist_read(5).source == "live"  # fills the cache
+    movie = Movie("ran", "Ran", 1985, [], None, "1")
+    read = client.watchlist_read(5, offline=lambda newest: ([movie], T0 + 5))
+    assert read.source == "export"
+
+
+def test_a_stored_time_in_the_future_is_overwritten_by_a_live_read(tmp_path):
+    cache = ListCache(tmp_path, "watchlist")
+    generation = cache.snapshot()[0]
+    future = listcache.now() + 3600
+    assert cache.store(
+        [{"slug": "x"}], complete=True, since=None, generation=generation, fetched_at=future
+    )
+    assert cache.snapshot()[1] is None  # not a usable "newest"
+    assert cache.store(
+        [{"slug": "y"}],
+        complete=True,
+        since=None,
+        generation=generation,
+        fetched_at=listcache.now(),
+    )
+    assert cache.serve(1) is not None
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [
+        {"rating": float("inf")},
+        {"rating": True},
+        {"liked": "false"},
+        {"rewatch": 1},
+        {"watched_on": 5},
+    ],
+)
+def test_diary_entries_with_wrong_types_do_not_decode(patch):
+    entry = DiaryEntry(Movie("ran", "Ran"), "2024-05-12", 4.5, True, False)
+    with pytest.raises((TypeError, ValueError)):
+        DiaryEntry.from_dict({**entry.to_dict(), **patch})
+
+
+def test_drop_if_older_keeps_a_newer_stored_read(tmp_path):
+    cache = ListCache(tmp_path, "watchlist")
+    generation = cache.snapshot()[0]
+    cache.store(
+        [{"slug": "a"}], complete=True, since=None, generation=generation, fetched_at=T0 + 10
+    )
+    cache.drop_if_older(T0 + 5)  # the export is older than the stored read
+    assert cache.serve(1, at=T0 + 11) is not None
+    cache.drop_if_older(T0 + 20)
+    assert cache.serve(1, at=T0 + 21) is None
+
+
+def test_write_through_drops_when_another_write_intervened(tmp_path):
+    cache = ListCache(tmp_path, "watchlist")
+    generation = cache.snapshot()[0]
+    cache.store([{"slug": "a"}], complete=True, since=None, generation=generation, fetched_at=T0)
+    cache.write_through(generation, {"slug": "b"}, "b")  # in order: patched
+    assert cache.serve(5, at=T0 + 1)[0] == [{"slug": "b"}, {"slug": "a"}]
+    cache.write_through(generation, None, "b")  # stale expectation: dropped, not patched
+    assert cache.serve(5, at=T0 + 1) is None
+
+
+def test_future_dated_export_is_never_authoritative(tmp_path, monkeypatch):
+    from lbx import exportread
+
+    class Found:
+        resolved = True
+        rows: list = []
+        downloaded_at = __import__("datetime").datetime.fromtimestamp(listcache.now() + 3600)
+
+    client, _ = make_client(tmp_path)
+    monkeypatch.setattr(exportread.export, "watchlist_if_fresh", lambda *a: Found())
+    assert exportread.watchlist_offline(client)(None) is None
+
+
+@pytest.mark.parametrize(
+    "patch",
+    [{"year": float("inf")}, {"directors": "Kurosawa"}, {"title": 5}, {"slug": 3}],
+)
+def test_movies_with_wrong_types_do_not_decode(patch):
+    data = {**Movie("a", "A", 2000, ["d"], "u", "1").to_dict(), **patch}
+    with pytest.raises((TypeError, ValueError)):
+        Movie.from_dict(data)
+
+
+def test_an_oversized_integer_rating_does_not_decode():
+    entry = DiaryEntry(Movie("a", "A", 2000, [], "u", "1"), "2024-01-01", 4.0).to_dict()
+    entry["rating"] = 10**400
+    with pytest.raises((TypeError, ValueError)):
+        DiaryEntry.from_dict(entry)

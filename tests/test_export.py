@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import zipfile
@@ -540,5 +541,14 @@ def test_watchlist_if_fresh_without_csv_or_with_broken_csv(tmp_path):
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, "w") as archive:
         archive.writestr("watchlist.csv", "wrong,header\n1,2\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None
+
+
+def test_watchlist_if_fresh_survives_an_oversized_csv_field(tmp_path):
+    big = "x" * (csv.field_size_limit() + 10)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", f"Date,Name,Year,Letterboxd URI\n2024-01-01,{big},1,u\n")
     export.install_export(tmp_path, buffer.getvalue(), now=NOW)
     assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None

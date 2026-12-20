@@ -66,7 +66,10 @@ Movie record:
 (the 15-minute list cache) or `"export"` (a watchlist built from the downloaded export, with
 no Letterboxd request). `as_of` is the UTC time of that data: the read time for `live`, the
 original read time for `cache`, the export download time for `export`. `--refresh` skips the
-cache and the export and always reads from Letterboxd.
+cache and the export and always reads from Letterboxd. Movies from an `export` read carry only
+`slug`, `title`, `year` and `url` (`directors` is empty and `letterboxd_id` is null), and such
+a read is not stored in the list cache; use `--refresh` when `letterboxd_id` matters
+(the live watchlist read does not provide `directors` either).
 
 Diary list entry (`rating` is 0.5 to 5.0 or `null`):
 
@@ -119,8 +122,10 @@ up to 20, most recent first), chosen internally.
 
 `profile` and `recommend-candidates` use the data export, which needs one Letterboxd
 request per movie the first time it is seen (two for a movie known only by its
-`boxd.it` short link: a redirect lookup, then the movie page; throttled to about 2 per
-second). The first run on a large history can take minutes; later runs use the movie cache.
+`boxd.it` short link: a redirect lookup, then the movie page; paced by the shared limiter,
+by default about 1 per second, see Rate limiting and backoff). The first run on a large
+history can take minutes, and longer when a throttle cooldown exceeds `--max-wait` (the run
+then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 
 ## Rate limiting and backoff
 
@@ -131,8 +136,10 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
   sustained, bursts of up to `LBX_BURST`, a little random jitter, at least 2 s between writes).
   The state is kept in `pacing.json` in the cache directory and shared by all `lbx` processes
   and accounts, so many short runs still add up to one polite client. TMDB requests are not paced.
-- Backoff: a 403, a 429, a challenge page (even with HTTP 200) or a timeout or connection
-  failure starts a cooldown that every process respects: 30 s, doubling per consecutive
+- Backoff: a 429, a 403 that is a Cloudflare block (a challenge, `cf-mitigated` or
+  `Retry-After`; a plain 403 such as a private profile is not), a 503 with `cf-mitigated` or
+  `Retry-After`, a challenge page (even with HTTP 200), a timeout or a connection reset
+  (DNS, TLS and refused connections are local and do not count) starts a cooldown that every process respects: 30 s, doubling per consecutive
   strike up to 600 s. A longer `Retry-After` header wins (capped at 3600 s). While strikes
   remain the rate is halved; one strike is forgiven per 5 quiet minutes.
 - Waiting budget: `--max-wait SECONDS` (global option, before the command; default
@@ -144,9 +151,13 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
   the budget. Login and `diary add` are never retried after a throttle signal or network
   failure.
 - Logins: at most one login per account per 5 minutes. A second one inside that window exits 6
-  instead of sending, because repeated logins get the IP flagged.
-- Exit 6 errors carry `error.details.retry_after_seconds` (whole seconds): wait at least that
-  long before the next `lbx` call. Network failures carry it while a cooldown is active.
+  instead of sending, because repeated logins get the IP flagged. The one exception is a
+  single re-login per process after the cached session expired, allowed once 30 s have passed
+  since the last login.
+- Exit 6 errors caused by a throttle signal or a refused wait carry
+  `error.details.retry_after_seconds` (whole seconds): wait at least that long before the next
+  `lbx` call. A plain 403 (no Cloudflare block) and network failures without an active
+  cooldown carry no hint (`details` is empty or holds only the status).
 - List cache: `watchlist list` and `diary list` reuse a per-account cache for 15 minutes.
   `watchlist add|remove` and `diary add` update it, so your own writes show up at once.
   A fresh export that resolves without network can answer `watchlist list` with no request.
@@ -164,7 +175,7 @@ nothing to stdout. Argument-parsing failures use the same format.
 | Exit | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list` before retrying) |
+| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list --refresh` before retrying) |
 | 2 | usage error |
 | 3 | auth: missing credentials or login failed |
 | 4 | not found: no search results, unknown slug |
@@ -228,7 +239,8 @@ watchlist/diary fixtures were written by hand and still need real, sanitized cap
 
 The live suite is paced too: one login per run and one shared pacing state, so a run sends
 far fewer requests than the commands would. Run it rarely; if a run reports a block, wait
-the `retry_after_seconds` it prints before trying again.
+a few minutes (the live tests do not print `retry_after_seconds`; `lbx` commands do) before
+trying again.
 
 Checks that need unset variables skip cleanly. The write check removes its movie in
 fixture teardown, even when an assertion fails, and verifies the watchlist is back to

@@ -10,12 +10,12 @@ corrupt file is a miss; callers treat any `OSError`/`LbxError` as "no cache".
 from __future__ import annotations
 
 import json
-import os
+import math
 import time
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from lbx import filelock
 
@@ -25,7 +25,7 @@ WATCHLIST = "watchlist"
 DIARY = "diary"
 
 
-def _now() -> float:
+def now() -> float:
     return time.time()
 
 
@@ -33,12 +33,15 @@ def iso(timestamp: float) -> str:
     return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
+Source = Literal["live", "cache", "export"]
+
+
 @dataclass
 class ListRead[T]:
     """Up to `limit + 1` items plus where they came from and when the data was fetched."""
 
     items: list[T]
-    source: str  # "live" | "cache" | "export"
+    source: Source
     as_of: str
 
 
@@ -79,9 +82,15 @@ class ListCache:
         )
         if not ok:
             return empty
+        try:
+            fetched = float(fetched_at)
+        except OverflowError:  # an absurdly large integer timestamp
+            return empty
+        if not math.isfinite(fetched):
+            return empty
         return {
             "generation": generation,
-            "fetched_at": float(fetched_at),
+            "fetched_at": fetched,
             "complete": data.get("complete") is True,
             "since": since,
             "items": items,
@@ -89,27 +98,24 @@ class ListCache:
 
     def _save(self, state: dict[str, Any]) -> None:
         payload = {"version": VERSION, **state}
-        tmp = self._path.with_name(f"{self._path.name}.{os.getpid()}.tmp")
-        tmp.write_text(json.dumps(payload))
-        tmp.replace(self._path)
+        filelock.atomic_write(self._path, json.dumps(payload))
 
     def _update(self, state: dict[str, Any]) -> None:
         self._save({**state, "generation": state["generation"] + 1})
 
     # reads
 
-    def generation(self) -> int:
-        with filelock.locked(self._lock, exclusive=False):
-            return int(self._load()["generation"])
-
-    def fetched_at(self) -> float | None:
-        """When the stored data was fetched (None when nothing is stored)."""
+    def snapshot(self) -> tuple[int, float | None]:
+        """(generation, when the stored data was fetched or None when nothing is stored),
+        read under one lock."""
         with filelock.locked(self._lock, exclusive=False):
             state = self._load()
-        return state["fetched_at"] if state["fetched_at"] > 0 else None
+        fetched = state["fetched_at"]
+        # a timestamp in the future (clock stepped back) is no usable "newest"
+        return int(state["generation"]), (fetched if 0 < fetched <= now() else None)
 
     def serve(
-        self, want: int, since: str | None = None, *, now: float | None = None
+        self, want: int, since: str | None = None, *, at: float | None = None
     ) -> tuple[list[dict[str, Any]], float] | None:
         """Up to `want` items (those on/after `since`) and their fetch time, or None.
 
@@ -118,7 +124,7 @@ class ListCache:
         older entry proves the `since` boundary, or when a `--since` read already covered
         `since`.
         """
-        current = _now() if now is None else now
+        current = now() if at is None else at
         with filelock.locked(self._lock, exclusive=False):
             state = self._load()
         fetched_at = state["fetched_at"]
@@ -151,15 +157,20 @@ class ListCache:
         generation: int,
         fetched_at: float | None = None,
     ) -> bool:
-        """Store a live read unless a write superseded it (generation changed)."""
+        """Store a live read unless a write superseded it (generation changed) or a newer
+        read is already stored (a slower concurrent fetch must not overwrite it)."""
+        stamp = now() if fetched_at is None else fetched_at
         with filelock.locked(self._lock):
             state = self._load()
+            stored = state["fetched_at"]
             if state["generation"] != generation:
+                return False
+            if stored > stamp and stored <= now():  # a stored time in the future is overwritten
                 return False
             self._save(
                 {
                     "generation": generation,
-                    "fetched_at": _now() if fetched_at is None else fetched_at,
+                    "fetched_at": stamp,
                     "complete": complete,
                     "since": since,
                     "items": items,
@@ -194,3 +205,27 @@ class ListCache:
                     "items": [],
                 }
             )
+
+    def drop_if_older(self, timestamp: float) -> None:
+        """Forget the stored list unless it was fetched at or after `timestamp` (a newer
+        concurrent read must survive)."""
+        with filelock.locked(self._lock):
+            state = self._load()
+            if 0 < state["fetched_at"] < timestamp:
+                self._update(
+                    {**state, "fetched_at": 0.0, "complete": False, "since": None, "items": []}
+                )
+
+    def write_through(self, expected: int | None, item: dict[str, Any] | None, key: str) -> None:
+        """Apply a write (`item` prepended, or the entry with slug `key` removed) under one
+        lock; when another write moved the generation since `expected`, drop instead,
+        because response order is not write order."""
+        with filelock.locked(self._lock):
+            state = self._load()
+            if expected is not None and state["generation"] != expected:
+                state = {**state, "fetched_at": 0.0, "complete": False, "since": None, "items": []}
+            elif item is not None:
+                state["items"] = [item] + [i for i in state["items"] if i.get("slug") != key]
+            else:
+                state["items"] = [i for i in state["items"] if i.get("slug") != key]
+            self._update(state)

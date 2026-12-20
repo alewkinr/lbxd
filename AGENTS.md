@@ -30,7 +30,8 @@ set in the environment. Full command reference: `README.md`.
   `recommend-candidates`. Writes made through `lbx` refresh the export automatically.
 - The first `profile` or `recommend-candidates` run on a large history can take minutes
   (about one request per unseen movie, throttled). Allow a long timeout and do not interrupt
-  it; later runs are fast.
+  it; later runs are fast. A cooldown longer than `--max-wait` ends the run with exit 6 and
+  `retry_after_seconds`.
 - Run `lbx` commands one at a time, never in parallel: all processes share one pacer, so
   parallel calls only queue up and trip Cloudflare sooner.
 - On exit 6, wait at least `error.details.retry_after_seconds` before the next `lbx` call.

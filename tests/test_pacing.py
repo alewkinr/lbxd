@@ -11,7 +11,7 @@ from email.utils import format_datetime
 
 import pytest
 
-from lbx import config
+from lbx import config, filelock
 from lbx.letterboxd import pacing
 from lbx.letterboxd.pacing import Budget, Pacer, parse_retry_after
 from lbx.output import BlockedError, UsageError
@@ -142,7 +142,7 @@ def test_cooldown_longer_than_budget_refuses_without_sleeping(tmp_path, clock):
     pacer.report(True)
     with pytest.raises(BlockedError) as exc:
         pacer.acquire("read", budget=Budget(10), account=None)
-    assert exc.value.details["retry_after_seconds"] == 30
+    assert exc.value.details["retry_after_seconds"] == 32  # cooldown + token at half rate
     assert clock.sleeps == []
 
 
@@ -231,7 +231,7 @@ def test_retry_after_is_the_longest_active_constraint(tmp_path, clock):
     assert pacer.retry_after("read") == pytest.approx(1.0)  # token refill
     assert pacer.retry_after("write") == pytest.approx(2.0)  # write spacing beats refill
     pacer.report(True)
-    assert pacer.retry_after("write") == pytest.approx(30.0)  # cooldown beats both
+    assert pacer.retry_after("write") == pytest.approx(32.0)  # cooldown, then a halved-rate token
     pacer.acquire("login", budget=Budget(60), account="acct")
     assert pacer.retry_after("login", "acct") == pytest.approx(300.0)  # login window
     assert pacer.retry_after("login", "other") < 300
@@ -260,11 +260,18 @@ def test_login_gate_is_per_account_and_reopens_after_the_window(tmp_path, clock)
 def test_expired_session_may_relogin_once_per_process(tmp_path, clock):
     first = make_pacer(tmp_path, clock)
     first.acquire("login", budget=Budget(60), account="a-1")  # another process logged in
-    clock.advance(10)
+    clock.advance(40)
     second = make_pacer(tmp_path, clock)
     second.acquire("login", budget=Budget(60), account="a-1", relogin=True)  # allowed once
     with pytest.raises(BlockedError):
         second.acquire("login", budget=Budget(60), account="a-1", relogin=True)
+
+
+def test_relogin_inside_the_floor_after_another_login_is_refused(tmp_path, clock):
+    make_pacer(tmp_path, clock).acquire("login", budget=Budget(60), account="a-1")
+    clock.advance(10)  # a fresh process looping over "logged out" must not log in each time
+    with pytest.raises(BlockedError):
+        make_pacer(tmp_path, clock).acquire("login", budget=Budget(60), account="a-1", relogin=True)
 
 
 def test_relogin_right_after_a_fresh_login_in_the_same_process_is_refused(tmp_path, clock):
@@ -356,7 +363,7 @@ def test_far_future_cooldown_is_clamped(tmp_path, clock):
     data = state(tmp_path)
     data["cooldown_until"] = clock.now + 10**9
     (tmp_path / "pacing.json").write_text(json.dumps(data))
-    assert pacer.retry_after("read") <= 3600
+    assert pacer.retry_after("read") <= 3600 + 10  # the clamped cooldown plus a token
 
 
 def test_no_temp_files_are_left_behind(tmp_path, clock):
@@ -368,7 +375,7 @@ def test_no_temp_files_are_left_behind(tmp_path, clock):
 
 def test_failed_save_removes_its_temp_file(tmp_path, clock, monkeypatch):
     pacer = make_pacer(tmp_path, clock)
-    monkeypatch.setattr(pacing.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("disk")))
+    monkeypatch.setattr(filelock.os, "replace", lambda *_: (_ for _ in ()).throw(OSError("disk")))
     with pytest.raises(OSError):
         pacer.report(True)
     assert [p.name for p in tmp_path.iterdir()] == ["pacing.lock"]
@@ -430,6 +437,71 @@ def test_two_real_processes_never_exceed_the_burst(tmp_path):
     ]
     counts = [int(p.communicate(timeout=60)[0]) for p in procs]
     assert sum(counts) == 5
+
+
+def _run_processes(script, args, count):
+    procs = [
+        subprocess.Popen(
+            [sys.executable, "-c", script, *map(str, args)],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+        )
+        for _ in range(count)
+    ]
+    results = [p.communicate(timeout=60) for p in procs]
+    assert all(p.returncode == 0 for p in procs), results
+    return [out.strip() for out, _ in results]
+
+
+def test_a_cooldown_written_by_one_process_is_read_by_another(tmp_path):
+    writer = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        from lbx.letterboxd.pacing import Pacer
+
+        Pacer(Path(sys.argv[1]), rate=1.0, burst=4).report(True)
+        """
+    )
+    reader = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        from lbx.letterboxd.pacing import Budget, Pacer
+        from lbx.output import BlockedError
+
+        pacer = Pacer(Path(sys.argv[1]), rate=1.0, burst=4)
+        try:
+            pacer.acquire("read", budget=Budget(0), account=None)
+            print("sent")
+        except BlockedError as err:
+            print(err.details["retry_after_seconds"])
+        """
+    )
+    _run_processes(writer, [tmp_path], 1)
+    (out,) = _run_processes(reader, [tmp_path], 1)
+    assert 25 <= int(out) <= 32  # the writer's strike and cooldown, seen by a fresh process
+
+
+def test_two_real_processes_log_in_once(tmp_path):
+    script = textwrap.dedent(
+        """
+        import sys
+        from pathlib import Path
+        from lbx.letterboxd.pacing import Budget, Pacer
+        from lbx.output import BlockedError
+
+        pacer = Pacer(Path(sys.argv[1]), rate=1.0, burst=4)
+        try:
+            pacer.acquire("login", budget=Budget(60), account="a-1")
+            print("login")
+        except BlockedError:
+            print("blocked")
+        """
+    )
+    outs = _run_processes(script, [tmp_path], 2)
+    assert sorted(outs) == ["blocked", "login"]
 
 
 # parse_retry_after
@@ -524,3 +596,91 @@ def test_validate_max_wait():
     assert config.validate_max_wait(0) == 0.0
     with pytest.raises(UsageError):
         config.validate_max_wait("-1", "--max-wait")
+
+
+# robustness of the state file and the model
+
+
+@pytest.mark.parametrize("strikes", ["Infinity", "-Infinity", "NaN", "1e400"])
+def test_a_corrupt_strike_count_resets_to_a_fresh_state_instead_of_crashing(
+    tmp_path, clock, strikes
+):
+    make_pacer(tmp_path, clock).report(True)
+    raw = (tmp_path / "pacing.json").read_text()
+    data = json.loads(raw)
+    data["strikes"] = 0
+    text = json.dumps(data).replace('"strikes": 0', f'"strikes": {strikes}')
+    (tmp_path / "pacing.json").write_text(text)
+    make_pacer(tmp_path, clock).acquire("read", budget=Budget(60), account=None)  # no crash
+
+
+def test_a_huge_strike_count_is_capped_and_the_cooldown_stays_bounded(tmp_path, clock):
+    make_pacer(tmp_path, clock).report(True)
+    data = state(tmp_path)
+    data["strikes"] = 10**6
+    data["last_signal_at"] = clock.now
+    (tmp_path / "pacing.json").write_text(json.dumps(data))
+    make_pacer(tmp_path, clock).report(True)
+    assert state(tmp_path)["cooldown_until"] - clock.now <= pacing.COOLDOWN_MAX
+
+
+def test_a_throttle_signal_empties_the_bucket(tmp_path, clock):
+    pacer = make_pacer(tmp_path, clock, burst=4)
+    pacer.report(True)
+    clock.advance(pacing.COOLDOWN_BASE)  # the cooldown ends: no burst of four may follow
+    for _ in range(2):
+        pacer.acquire("read", budget=Budget(60), account=None)
+    assert len(clock.sleeps) >= 1
+
+
+def test_a_plain_success_writes_nothing(tmp_path, clock):
+    pacer = make_pacer(tmp_path, clock)
+    pacer.acquire("read", budget=Budget(60), account=None)
+    before = (tmp_path / "pacing.json").stat().st_mtime_ns
+    raw = (tmp_path / "pacing.json").read_text()
+    clock.advance(5)
+    pacer.report(False)
+    assert (tmp_path / "pacing.json").read_text() == raw
+    assert (tmp_path / "pacing.json").stat().st_mtime_ns == before
+
+
+# review fixes
+
+
+def test_retry_hint_adds_the_token_refill_after_the_cooldown(tmp_path, clock):
+    pacer = make_pacer(tmp_path, clock, rate=0.1)
+    pacer.report(True)
+    assert pacer.retry_after("read") == pytest.approx(50.0)  # 30 s, then a token at 0.05/s
+    with pytest.raises(BlockedError) as exc:
+        pacer.acquire("read", budget=Budget(0), account=None)
+    assert exc.value.details["retry_after_seconds"] == 50
+
+
+def test_a_write_stamped_in_the_future_does_not_cause_a_long_sleep(tmp_path, clock):
+    pacer = make_pacer(tmp_path, clock)
+    pacer.acquire("write", budget=Budget(60), account=None)
+    data = state(tmp_path)
+    data["last_write_at"] = clock.now + 3600  # the clock stepped back an hour
+    (tmp_path / "pacing.json").write_text(json.dumps(data))
+    pacer.acquire("write", budget=Budget(60), account=None)
+    assert max(clock.sleeps, default=0) <= pacing.WRITE_SPACING + 1
+
+
+def test_a_non_finite_login_timestamp_resets_the_state(tmp_path, clock):
+    pacer = make_pacer(tmp_path, clock)
+    pacer.acquire("read", budget=Budget(60), account=None)
+    data = state(tmp_path)
+    data["logins"] = {"acct": float("inf")}
+    (tmp_path / "pacing.json").write_text(json.dumps(data))
+    assert pacer.retry_after("login", "acct") == 0
+
+
+def test_relogin_refusal_hint_uses_the_relogin_floor(tmp_path, clock):
+    make_pacer(tmp_path, clock).acquire("login", budget=Budget(60), account="a-1")
+    clock.advance(10)
+    pacer = make_pacer(tmp_path, clock)
+    assert pacer.retry_after("login", "a-1") == pytest.approx(290.0)
+    assert pacer.retry_after("login", "a-1", relogin=True) == pytest.approx(20.0)
+    with pytest.raises(BlockedError) as exc:
+        pacer.acquire("login", budget=Budget(60), account="a-1", relogin=True)
+    assert exc.value.details["retry_after_seconds"] == 20

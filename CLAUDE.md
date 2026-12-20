@@ -13,6 +13,7 @@ Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbx`, Typer). Use `uv` for e
 - Credentials come from `LBX_USERNAME`, `LBX_PASSWORD`, `TMDB_API_KEY` only (`TMDB_API_KEY`
   may be a v3 API key or a v4 read access token; see `tmdb.py`). Caches are per
   account under `accounts/<username>-<hash>/`; `movies.sqlite` is shared public data.
+  Request pacing is tuned by `LBX_RATE`, `LBX_BURST` and `LBX_MAX_WAIT` (see `config.py`).
 - Search must use `impersonate="chrome"`; session requests use `firefox133`.
 - Tests: `uv run pytest` never touches the network (fake session/resolver/TMDB injected,
   `make_client`, `make_movie_cache`, `make_tmdb` are patched in CLI tests). Live checks are

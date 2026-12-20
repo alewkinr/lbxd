@@ -22,7 +22,7 @@ from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
 from lbx import filelock
-from lbx.output import UpstreamChangedError
+from lbx.output import LbxError, UpstreamChangedError
 
 META_NAME = "meta.json"
 LOCK_NAME = "export.lock"
@@ -367,8 +367,8 @@ def watchlist_if_fresh(
                 return None
             rows = read_watchlist(directory, resolver)
             downloaded = datetime.fromisoformat(str(meta["downloaded_at"]))
-    except (OSError, ValueError, KeyError, UpstreamChangedError):
-        return None
+    except (OSError, ValueError, KeyError, csv.Error, LbxError):
+        return None  # optional shortcut: any trouble reading it falls back to the live read
     if downloaded.tzinfo is None:
         downloaded = downloaded.replace(tzinfo=UTC)
     return WatchlistExport(rows, downloaded, all(r.slug for r in rows))

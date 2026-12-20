@@ -6,7 +6,7 @@ see LICENCE.
 
 from __future__ import annotations
 
-import sqlite3
+import contextlib
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -39,7 +39,7 @@ from lbx.letterboxd.session import (
     reject_challenge,
     sidebar_logged_out,
 )
-from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, movie_url, short_url, slug_from_url
+from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
 from lbx.listcache import ListCache, ListRead
 from lbx.models import DiaryEntry, Movie
 from lbx.output import (
@@ -47,6 +47,7 @@ from lbx.output import (
     BlockedError,
     LbxError,
     NotFoundError,
+    RejectedError,
     UpstreamChangedError,
     UsageError,
 )
@@ -67,6 +68,10 @@ def _redirect_slug(res: Any) -> str | None:
     if res.status_code in REDIRECTS and location:
         return slug_from_url(urljoin(BASE_URL, location))
     return None
+
+
+# A cache that cannot be read or written is never fatal: reads go live, writes already happened.
+BEST_EFFORT = (OSError, LbxError)
 
 
 class LetterboxdClient(LetterboxdSession):
@@ -130,10 +135,8 @@ class LetterboxdClient(LetterboxdSession):
         """Best effort: the write already succeeded, so a cache failure must not
         turn it into an error (a retry would duplicate the write)."""
         if self._account_dir is not None:
-            try:
+            with contextlib.suppress(*BEST_EFFORT):
                 export.mark_stale(self._account_dir)
-            except OSError:
-                pass
 
     def _list_cache(self, name: str) -> ListCache | None:
         return ListCache(self._account_dir, name) if self._account_dir is not None else None
@@ -144,10 +147,8 @@ class LetterboxdClient(LetterboxdSession):
         cache = self._list_cache(name)
         if cache is None:
             return
-        try:
+        with contextlib.suppress(*BEST_EFFORT):
             update(cache)
-        except (OSError, LbxError):
-            pass
 
     def _read_list[T](
         self,
@@ -165,37 +166,36 @@ class LetterboxdClient(LetterboxdSession):
         cache = self._list_cache(name)
         generation: int | None = None
         newest: float | None = None
+        hit = None
         if cache is not None:
             try:
-                if not refresh:
-                    hit = cache.serve(want, since)
-                    if hit is not None:
-                        return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
-                generation = cache.generation()
-                newest = cache.fetched_at()
-            except (OSError, LbxError, KeyError, TypeError, ValueError):
+                hit = None if refresh else cache.serve(want, since)
+                generation, newest = cache.snapshot()
+            except BEST_EFFORT:
                 cache = None  # unusable cache: read live and do not store
+        exported = None
         if offline is not None and not refresh:
+            # a fresh export newer than the cached read wins over a cached prefix
             exported = offline(newest)
-            if exported is not None:
-                items, as_of = exported
-                if cache is not None and generation is not None:
-                    try:  # the whole list: every later read can be served from it
-                        cache.store(
-                            [encode(i) for i in items],
-                            complete=True,
-                            since=None,
-                            generation=generation,
-                            fetched_at=as_of,
-                        )
-                    except (OSError, LbxError):
-                        pass
-                return ListRead(items[:want], "export", listcache.iso(as_of))
+        if exported is not None:
+            # not stored in the list cache: export rows are thinner (no directors or
+            # ids) than a live read, and a cache hit must not return less than live
+            items, as_of = exported
+            if cache is not None and newest is not None:
+                # the cached list is older than the export: a later write must not
+                # patch it and bring back a view without the movies the export showed
+                self._cache_update(name, lambda c: c.drop_if_older(as_of))
+            return ListRead(items[:want], "export", listcache.iso(as_of))
+        if hit is not None:
+            try:
+                return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
+            except (KeyError, TypeError, ValueError):
+                pass  # undecodable entries: read live, which overwrites them
+        fetched_at = listcache.now()  # before the fetch: a slow read must not look newer
         items = fetch(want)
-        fetched_at = listcache._now()
         if cache is not None and generation is not None:
             natural = len(items) < want  # the list (or the --since window) ended by itself
-            try:
+            with contextlib.suppress(*BEST_EFFORT):  # the live read still succeeds
                 cache.store(
                     [encode(i) for i in items],
                     complete=natural and since is None,
@@ -203,12 +203,17 @@ class LetterboxdClient(LetterboxdSession):
                     generation=generation,
                     fetched_at=fetched_at,
                 )
-            except (OSError, LbxError):
-                pass
         return ListRead(items, "live", listcache.iso(fetched_at))
 
-    def watchlist_read(self, limit: int, refresh: bool = False) -> ListRead[Movie]:
-        """Up to `limit + 1` watchlist movies (the extra one tells the list was cut)."""
+    def watchlist_read(
+        self,
+        limit: int,
+        refresh: bool = False,
+        offline: Callable[[float | None], tuple[list[Movie], float] | None] | None = None,
+    ) -> ListRead[Movie]:
+        """Up to `limit + 1` watchlist movies (the extra one tells the list was cut).
+
+        `offline(newest)` may serve the list without requests (see `lbx.exportread`)."""
         if not self.username:
             raise AuthError("Credentials are required to read the watchlist")
         return self._read_list(
@@ -219,37 +224,8 @@ class LetterboxdClient(LetterboxdSession):
             limit,
             None,
             refresh,
-            self._export_watchlist,
+            offline,
         )
-
-    def _export_watchlist(self, newest: float | None) -> tuple[list[Movie], float] | None:
-        """The watchlist from the cached export at no request cost, or None.
-
-        Used only when the export is fresh, every row's short link is already known locally,
-        and the export is not older than the newest list-cache read (so it is not older data
-        than a recent `--refresh`). Newest added first.
-        """
-        if self._account_dir is None:
-            return None
-        from lbx.moviecache import MovieCache, movies_db_path  # lazy: moviecache imports us
-
-        try:
-            movies = MovieCache(self, movies_db_path(), account_dir=self._account_dir)
-            try:
-                found = export.watchlist_if_fresh(self._account_dir, movies.cached_slug_for_uri)
-            finally:
-                movies.close()
-        except (OSError, sqlite3.Error):
-            return None
-        if found is None or not found.resolved:
-            return None
-        as_of = found.downloaded_at.timestamp()
-        if newest is not None and as_of < newest:
-            return None
-        rows = sorted(found.rows, key=lambda r: r.date, reverse=True)
-        return [
-            Movie(slug=r.slug, title=r.name, year=r.year, url=movie_url(r.slug or "")) for r in rows
-        ], as_of
 
     def diary_read(
         self, since: str | None, limit: int, refresh: bool = False
@@ -279,16 +255,31 @@ class LetterboxdClient(LetterboxdSession):
 
     def _watchlist_write(self, value: str, action: str) -> Movie:
         found = self.get_movie(value)  # unknown slug -> exit 4 before any write
-        self.post_json(
-            f"/film/{found.slug}/{action}/",
-            lambda token: {"__csrf": token},
-            f"{action.replace('-', ' ')} for '{found.slug}'",
-        )
+        before: int | None = None
+        cache = self._list_cache(listcache.WATCHLIST)
+        if cache is not None:
+            with contextlib.suppress(*BEST_EFFORT):
+                before = cache.snapshot()[0]
+        self.write_sent = False
+        try:
+            self.post_json(
+                f"/film/{found.slug}/{action}/",
+                lambda token: {"__csrf": token},
+                f"{action.replace('-', ' ')} for '{found.slug}'",
+            )
+        except (RequestException, LbxError, OSError) as exc:
+            # a write that left this process may have been applied (timeout, 5xx, malformed
+            # answer, a refused retry): only an explicit rejection proves it was not
+            if self.write_sent and not isinstance(exc, RejectedError | AuthError | NotFoundError):
+                self._mark_export_stale()
+                self._cache_update(listcache.WATCHLIST, ListCache.drop)
+            raise
         self._mark_export_stale()
-        if action == "add-to-watchlist":
-            self._cache_update(listcache.WATCHLIST, lambda c: c.prepend(found.to_dict()))
-        else:
-            self._cache_update(listcache.WATCHLIST, lambda c: c.remove(found.slug or ""))
+        add = action == "add-to-watchlist"
+        self._cache_update(
+            listcache.WATCHLIST,
+            lambda c: c.write_through(before, found.to_dict() if add else None, found.slug or ""),
+        )
         return found
 
     def watchlist_list(self, limit: int | None = None) -> list[Movie]:
@@ -399,9 +390,11 @@ class LetterboxdClient(LetterboxdSession):
             # blind retry could log the film twice (exit 1, not the retryable exit 6)
             self._mark_export_stale()  # the history may have changed
             self._cache_update(listcache.DIARY, ListCache.drop)
+            self._cache_update(listcache.WATCHLIST, ListCache.drop)  # logging may unlist it
             raise LbxError(
                 f"Diary entry for '{found.slug}' may or may not have been saved "
-                "(network failure while submitting); check `lbx diary list` before retrying",
+                "(network failure while submitting); check `lbx diary list --refresh` "
+                "before retrying",
                 {"outcome": "unknown", "slug": found.slug, "error": type(exc).__name__},
             ) from exc
         self._mark_export_stale()
