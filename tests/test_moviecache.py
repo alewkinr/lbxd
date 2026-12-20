@@ -276,3 +276,17 @@ def test_cache_with_real_client_parses_movie_page(tmp_path, sleeps):
     cache = make_cache(tmp_path, lb, sleeps)
     movie = cache.by_tmdb_id(346)
     assert movie.slug == "seven-samurai" and movie.directors == ["Akira Kurosawa"]
+
+
+def test_cached_slug_knows_shared_movies_and_account_short_ids_without_network(tmp_path, sleeps):
+    client = FakeClient({}, {"seven-samurai": samurai()})
+    cache = make_cache(tmp_path, client, sleeps)
+    assert cache.cached_slug("2axi") is None
+    assert cache.cached_slug_for_uri("https://boxd.it/2axi") is None
+    cache.by_slug("seven-samurai")  # stores the movie (short id 2axi) in the shared table
+    assert cache.cached_slug("2axi") == "seven-samurai"
+    assert cache.cached_slug_for_uri("https://boxd.it/2axi") == "seven-samurai"
+    cache._db.execute("INSERT INTO acct.short_ids VALUES ('dia1', 'seven-samurai')")
+    assert cache.cached_slug("dia1") == "seven-samurai"
+    assert cache.cached_slug_for_uri("https://example.com/x") is None
+    assert client.calls == [("get_movie", "seven-samurai")]

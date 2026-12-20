@@ -6,6 +6,7 @@ see LICENCE.
 
 from __future__ import annotations
 
+import sqlite3
 from collections.abc import Callable
 from datetime import date
 from typing import Any
@@ -38,7 +39,7 @@ from lbx.letterboxd.session import (
     reject_challenge,
     sidebar_logged_out,
 )
-from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
+from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, movie_url, short_url, slug_from_url
 from lbx.listcache import ListCache, ListRead
 from lbx.models import DiaryEntry, Movie
 from lbx.output import (
@@ -157,11 +158,13 @@ class LetterboxdClient(LetterboxdSession):
         limit: int,
         since: str | None,
         refresh: bool,
+        offline: Callable[[float | None], tuple[list[T], float] | None] | None = None,
     ) -> ListRead[T]:
         """Up to `limit + 1` items, from the list cache when it can serve them."""
         want = limit + 1
         cache = self._list_cache(name)
         generation: int | None = None
+        newest: float | None = None
         if cache is not None:
             try:
                 if not refresh:
@@ -169,8 +172,25 @@ class LetterboxdClient(LetterboxdSession):
                     if hit is not None:
                         return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
                 generation = cache.generation()
+                newest = cache.fetched_at()
             except (OSError, LbxError, KeyError, TypeError, ValueError):
                 cache = None  # unusable cache: read live and do not store
+        if offline is not None and not refresh:
+            exported = offline(newest)
+            if exported is not None:
+                items, as_of = exported
+                if cache is not None and generation is not None:
+                    try:  # the whole list: every later read can be served from it
+                        cache.store(
+                            [encode(i) for i in items],
+                            complete=True,
+                            since=None,
+                            generation=generation,
+                            fetched_at=as_of,
+                        )
+                    except (OSError, LbxError):
+                        pass
+                return ListRead(items[:want], "export", listcache.iso(as_of))
         items = fetch(want)
         fetched_at = listcache._now()
         if cache is not None and generation is not None:
@@ -192,8 +212,44 @@ class LetterboxdClient(LetterboxdSession):
         if not self.username:
             raise AuthError("Credentials are required to read the watchlist")
         return self._read_list(
-            "watchlist", Movie.from_dict, Movie.to_dict, self.watchlist_list, limit, None, refresh
+            "watchlist",
+            Movie.from_dict,
+            Movie.to_dict,
+            self.watchlist_list,
+            limit,
+            None,
+            refresh,
+            self._export_watchlist,
         )
+
+    def _export_watchlist(self, newest: float | None) -> tuple[list[Movie], float] | None:
+        """The watchlist from the cached export at no request cost, or None.
+
+        Used only when the export is fresh, every row's short link is already known locally,
+        and the export is not older than the newest list-cache read (so it is not older data
+        than a recent `--refresh`). Newest added first.
+        """
+        if self._account_dir is None:
+            return None
+        from lbx.moviecache import MovieCache, movies_db_path  # lazy: moviecache imports us
+
+        try:
+            movies = MovieCache(self, movies_db_path(), account_dir=self._account_dir)
+            try:
+                found = export.watchlist_if_fresh(self._account_dir, movies.cached_slug_for_uri)
+            finally:
+                movies.close()
+        except (OSError, sqlite3.Error):
+            return None
+        if found is None or not found.resolved:
+            return None
+        as_of = found.downloaded_at.timestamp()
+        if newest is not None and as_of < newest:
+            return None
+        rows = sorted(found.rows, key=lambda r: r.date, reverse=True)
+        return [
+            Movie(slug=r.slug, title=r.name, year=r.year, url=movie_url(r.slug or "")) for r in rows
+        ], as_of
 
     def diary_read(
         self, since: str | None, limit: int, refresh: bool = False

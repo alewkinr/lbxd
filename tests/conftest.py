@@ -123,6 +123,9 @@ def _offline_pacing(request, tmp_path, monkeypatch):
     from lbx.letterboxd import session
 
     monkeypatch.setattr(session, "default_pacer", lambda: no_wait_pacer(tmp_path))
+    from lbx import moviecache
+
+    monkeypatch.setattr(moviecache, "movies_db_path", lambda: tmp_path / "shared-movies.sqlite")
 
 
 @pytest.fixture

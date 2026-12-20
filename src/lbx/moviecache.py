@@ -56,6 +56,11 @@ def _private_file(path: Path) -> None:
     os.chmod(path, 0o600)
 
 
+def movies_db_path() -> Path:
+    """The shared public movie database as the client opens it (patched in tests)."""
+    return config.cache_dir() / "movies.sqlite"
+
+
 class MovieSource(Protocol):
     """The Letterboxd lookups the cache needs (`LetterboxdClient` provides them)."""
 
@@ -199,6 +204,23 @@ class MovieCache:
             return movie
 
         return self._lookup("slug", slug, self._row("slug = ?", slug), fetch)
+
+    def cached_slug(self, short_id: str) -> str | None:
+        """Slug for a boxd.it short id known to the shared movies table or the account's
+        `short_ids`; never touches the network."""
+        row = self._db.execute(
+            "SELECT slug FROM movies WHERE letterboxd_lid = ?", (short_id,)
+        ).fetchone()
+        if row is None:
+            row = self._db.execute(
+                "SELECT slug FROM acct.short_ids WHERE short_id = ?", (short_id,)
+            ).fetchone()
+        return row[0] if row else None
+
+    def cached_slug_for_uri(self, uri: str) -> str | None:
+        """Cache-only resolver for export rows (None when unknown)."""
+        short_id = short_id_from_uri(uri)
+        return self.cached_slug(short_id) if short_id else None
 
     def by_short_id(self, short_id: str) -> Movie | None:
         """Movie behind a boxd.it short id; every id that resolves is remembered, so

@@ -498,3 +498,47 @@ def test_windows_style_locking_is_used_without_fcntl(tmp_path, monkeypatch):
     installed(tmp_path)
     export.read_export(tmp_path)
     assert calls and calls[0] == 2 and calls[-1] == 0 and calls.count(2) == calls.count(0)
+
+
+# --- watchlist_if_fresh ------------------------------------------------------------
+
+
+def watchlist_zip(rows="2024-05-01,Yojimbo,1961,https://boxd.it/2bfy\n"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", "Date,Name,Year,Letterboxd URI\n" + rows)
+    return buffer.getvalue()
+
+
+def test_watchlist_if_fresh_reads_rows_and_reports_resolution(tmp_path):
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    found = export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW)
+    assert [r.slug for r in found.rows] == ["yojimbo"]
+    assert found.downloaded_at == NOW and found.resolved
+    partial = export.watchlist_if_fresh(tmp_path, lambda _uri: None, now=NOW)
+    assert partial.resolved is False
+
+
+def test_watchlist_if_fresh_rejects_old_stale_flagged_and_missing(tmp_path):
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # no export
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    later = NOW + timedelta(hours=25)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=later) is None  # old
+    export.mark_stale(tmp_path)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # stale meta
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    (tmp_path / export.STALE_MARKER).write_text(datetime.now(UTC).isoformat())
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # flagged
+
+
+def test_watchlist_if_fresh_without_csv_or_with_broken_csv(tmp_path):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watched.csv", "Date,Name,Year,Letterboxd URI\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", "wrong,header\n1,2\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None

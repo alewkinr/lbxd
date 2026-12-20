@@ -1,12 +1,19 @@
+import io
 import json
+import time
+import zipfile
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
+from lbx import cli, export, listcache, moviecache
 from lbx.cli import main
 from lbx.export import mark_stale
 from lbx.letterboxd import LetterboxdClient, parse_watchlist_page
+from lbx.listcache import ListCache
+from lbx.models import Movie
+from lbx.moviecache import MovieCache
 from lbx.output import AuthError, NotFoundError, RejectedError, UpstreamChangedError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
@@ -308,3 +315,175 @@ def test_cli_rejection_exit_7(monkeypatch, tmp_path, capsys):
     assert exc.value.code == 7
     err = json.loads(capsys.readouterr().err)
     assert err["error"]["details"]["messages"] == ["Full."]
+
+
+# --- export-backed reads -----------------------------------------------------------
+
+DIARY_PAGE = "https://letterboxd.com/alice/diary/films/page/1/"
+EXPORT_ROWS = (
+    "2024-01-05,Ran,1985,https://boxd.it/2b0k\n"
+    "2024-05-01,Yojimbo,1961,https://boxd.it/2bfy\n"
+    "2023-03-02,Stalker,1979,https://boxd.it/2bdk\n"
+)
+KNOWN = {"2b0k": "ran", "2bfy": "yojimbo", "2bdk": "stalker"}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    state = {"now": time.time()}
+    monkeypatch.setattr(listcache, "_now", lambda: state["now"])
+    return state
+
+
+def export_zip(rows=EXPORT_ROWS, name="watchlist.csv"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(name, "Date,Name,Year,Letterboxd URI\n" + rows)
+    return buffer.getvalue()
+
+
+def install(tmp_path, *, age=timedelta(minutes=5), **kw):
+    when = datetime.now(UTC) - age
+    export.install_export(tmp_path, export_zip(**kw), now=when)
+    return when
+
+
+def know(tmp_path, ids=KNOWN, *, shared=True):
+    """Teach the movie cache (shared movies table or the account's short ids) the mappings."""
+    cache = MovieCache(None, moviecache.movies_db_path(), account_dir=tmp_path)
+    for short_id, slug in ids.items():
+        if shared:
+            cache._store(Movie(slug=slug, title=slug, short_id=short_id))
+        else:
+            cache._db.execute("INSERT INTO acct.short_ids VALUES (?, ?)", (short_id, slug))
+    cache._db.commit()
+    cache.close()
+
+
+def live_routes():
+    return base_routes(
+        {("GET", PAGE1): FakeResponse(200, load_fixture("watchlist_last_page.html"))}
+    )
+
+
+def test_fresh_fully_resolved_export_serves_with_zero_requests(tmp_path, clock):
+    when = install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    read = client.watchlist_read(10)
+    assert session.calls == []
+    assert read.source == "export"
+    assert read.as_of == listcache.iso(when.timestamp())
+    assert [m.slug for m in read.items] == ["yojimbo", "ran", "stalker"]  # newest added first
+    assert read.items[0].title == "Yojimbo" and read.items[0].year == 1961
+    assert read.items[0].url == "https://letterboxd.com/film/yojimbo/"
+
+
+def test_mapping_known_only_in_account_short_ids_counts_as_resolved(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path, shared=False)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10).source == "export"
+    assert session.calls == []
+
+
+def test_one_unresolved_short_link_falls_back_to_live(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path, {"2b0k": "ran", "2bfy": "yojimbo"})
+    client, session = make_client(tmp_path, live_routes())
+    read = client.watchlist_read(10)
+    assert read.source == "live" and session.count("GET", PAGE1) == 1
+
+
+@pytest.mark.parametrize("case", ["stale", "old", "no_csv", "no_export"])
+def test_unusable_export_falls_back_to_live(tmp_path, clock, case):
+    if case == "old":
+        install(tmp_path, age=timedelta(hours=30))
+    elif case == "no_csv":
+        install(tmp_path, name="watched.csv")
+    elif case == "stale":
+        install(tmp_path)
+        export.mark_stale(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10).source == "live"
+    assert session.count("GET", PAGE1) == 1
+
+
+def test_export_older_than_a_recent_refresh_is_not_used(tmp_path, clock):
+    install(tmp_path, age=timedelta(minutes=30))
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10, refresh=True).source == "live"
+    assert session.count("GET", PAGE1) == 1
+    clock["now"] += 20 * 60  # the cached read has expired, the export is still older
+    read = client.watchlist_read(10)
+    assert read.source == "live" and session.count("GET", PAGE1) == 2
+
+
+def test_refresh_never_uses_the_export(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10, refresh=True).source == "live"
+
+
+def test_export_result_is_cached_with_its_original_as_of(tmp_path, clock):
+    when = install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    first = client.watchlist_read(2)
+    assert first.source == "export" and len(first.items) == 3  # limit + 1: cut is visible
+    clock["now"] = when.timestamp() + 60
+    second = client.watchlist_read(10)  # the whole list was stored, so any limit is served
+    assert second.source == "cache" and second.as_of == first.as_of
+    assert [m.slug for m in second.items] == ["yojimbo", "ran", "stalker"]
+    assert session.calls == []
+
+
+def test_expired_export_cache_is_served_from_the_export_again(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    first = client.watchlist_read(10)
+    clock["now"] += 3600
+    again = client.watchlist_read(10)
+    assert again.source == "export" and again.as_of == first.as_of
+    assert session.calls == []
+
+
+def test_unwritable_list_cache_still_serves_the_export(tmp_path, clock, monkeypatch):
+    install(tmp_path)
+    know(tmp_path)
+
+    def broken(*_a, **_k):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(ListCache, "store", broken)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10).source == "export"
+
+
+def test_unreadable_movie_database_falls_back_to_live(tmp_path, clock, monkeypatch):
+    install(tmp_path)
+
+    def broken():
+        raise OSError("no cache")
+
+    monkeypatch.setattr(moviecache, "movies_db_path", broken)
+    client, session = make_client(tmp_path, live_routes())
+    assert client.watchlist_read(10).source == "live"
+
+
+def test_anonymous_client_has_no_export_path(tmp_path, clock):
+    client = LetterboxdClient(session=FakeSession(), account_dir=None)
+    assert client._export_watchlist(None) is None
+
+
+def test_diary_never_uses_the_export(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    routes = base_routes({("GET", DIARY_PAGE): FakeResponse(200, load_fixture("diary_page1.html"))})
+    client, session = make_client(tmp_path, routes)
+    read = client.diary_read(None, 2)
+    assert read.source == "live" and session.count("GET", DIARY_PAGE) == 1

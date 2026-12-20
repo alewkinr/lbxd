@@ -342,6 +342,38 @@ def read_watchlist(directory: Path, resolver: Resolver | None = None) -> list[Ex
     return _read_movies(directory / "watchlist.csv", resolver)
 
 
+@dataclass
+class WatchlistExport:
+    """The cached export's watchlist: rows, when the export was downloaded, and whether
+    every row's short link resolved to a slug."""
+
+    rows: list[ExportMovie]
+    downloaded_at: datetime
+    resolved: bool
+
+
+def watchlist_if_fresh(
+    account_dir: Path, resolver: Resolver, now: datetime | None = None
+) -> WatchlistExport | None:
+    """The export's watchlist when the export is fresh (not old, not stale or flagged) and has
+    a `watchlist.csv`; None otherwise. Read under the shared export lock, never downloads."""
+    try:
+        with _locked(account_dir, exclusive=False):
+            meta = read_meta(account_dir)
+            if meta is None or not is_fresh(meta, now) or _flagged_stale(account_dir, meta):
+                return None
+            directory = export_dir(account_dir)
+            if not (directory / "watchlist.csv").is_file():
+                return None
+            rows = read_watchlist(directory, resolver)
+            downloaded = datetime.fromisoformat(str(meta["downloaded_at"]))
+    except (OSError, ValueError, KeyError, UpstreamChangedError):
+        return None
+    if downloaded.tzinfo is None:
+        downloaded = downloaded.replace(tzinfo=UTC)
+    return WatchlistExport(rows, downloaded, all(r.slug for r in rows))
+
+
 def read_ratings(directory: Path, resolver: Resolver | None = None) -> list[RatedMovie]:
     ratings = []
     for r in _rows(directory / "ratings.csv", (*_BASE, "Rating")):

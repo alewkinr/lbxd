@@ -291,12 +291,12 @@
 - Modify: `tests/test_moviecache.py`
 - Modify: `tests/test_watchlist.py`
 
-- [ ] add a cache-only short-link lookup to `MovieCache` covering both `movies.letterboxd_lid` and `acct.short_ids` (no network)
-- [ ] add an export check that, under the export lock, confirms `is_fresh`, not `_flagged_stale`, and that `watchlist.csv` exists, then reads it with `export.read_watchlist` and the cache-only resolver, reporting whether every row resolved
-- [ ] in `watchlist_list`, after a list-cache miss and without `--refresh`: answer from the export only when every row resolved and its download time is newer than the newest list-cache `fetched_at`; output `source: "export"`, `as_of` = export download time, newest added first; store it in the list cache with that original `as_of`
-- [ ] otherwise fall back to live pages exactly as before
-- [ ] write tests: fully resolved fresh export serves with zero requests; a mapping known only in the shared movies table still counts as resolved; one unresolved short link falls back to live; stale-flagged, old or missing-CSV exports fall back; an export older than a recent `--refresh` result is not used; cached export results keep their original `as_of`; order newest first; the diary never uses the export
-- [ ] run tests - must pass before next task
+- [x] add a cache-only short-link lookup to `MovieCache` covering both `movies.letterboxd_lid` and `acct.short_ids` (no network)
+- [x] add an export check that, under the export lock, confirms `is_fresh`, not `_flagged_stale`, and that `watchlist.csv` exists, then reads it with `export.read_watchlist` and the cache-only resolver, reporting whether every row resolved
+- [x] in `watchlist_list`, after a list-cache miss and without `--refresh`: answer from the export only when every row resolved and its download time is newer than the newest list-cache `fetched_at`; output `source: "export"`, `as_of` = export download time, newest added first; store it in the list cache with that original `as_of`
+- [x] otherwise fall back to live pages exactly as before
+- [x] write tests: fully resolved fresh export serves with zero requests; a mapping known only in the shared movies table still counts as resolved; one unresolved short link falls back to live; stale-flagged, old or missing-CSV exports fall back; an export older than a recent `--refresh` result is not used; cached export results keep their original `as_of`; order newest first; the diary never uses the export
+- [x] run tests - must pass before next task
 
 ### Task 6: Gentler live tests
 
