@@ -319,10 +319,10 @@
 - [x] verify every new branch in `pacing.py`, `listcache.py` and `_send` is covered by a test
 
 ### Task 8: [Final] Update documentation
-- [ ] update README.md: rate limiting and backoff, `LBX_RATE`, `LBX_BURST`, `LBX_MAX_WAIT`, `--max-wait` (covers only throttle waits), `--refresh`, `source`/`as_of`, `retry_after_seconds`
-- [ ] update AGENTS.md: run `lbx` commands one at a time, honour `retry_after_seconds` on exit 6, prefer cached reads, never loop on login failures, and after a `diary add` with `outcome: "unknown"` run `lbx diary list --refresh` before retrying
-- [ ] update CLAUDE.md design notes: single `_send` choke point (redirects followed through it, challenges raised there), shared pacer state, budget covers throttle waits only, which requests retry, no evasion
-- [ ] move this plan to `docs/plans/completed/`
+- [x] update README.md: rate limiting and backoff, `LBX_RATE`, `LBX_BURST`, `LBX_MAX_WAIT`, `--max-wait` (covers only throttle waits), `--refresh`, `source`/`as_of`, `retry_after_seconds`
+- [x] update AGENTS.md: run `lbx` commands one at a time, honour `retry_after_seconds` on exit 6, prefer cached reads, never loop on login failures, and after a `diary add` with `outcome: "unknown"` run `lbx diary list --refresh` before retrying
+- [x] update CLAUDE.md design notes: single `_send` choke point (redirects followed through it, challenges raised there), shared pacer state, budget covers throttle waits only, which requests retry, no evasion
+- [x] move this plan to `docs/plans/completed/` (done by the harness after reviews)
 
 ## Post-Completion
 *Items requiring manual intervention or external systems - no checkboxes, informational only*

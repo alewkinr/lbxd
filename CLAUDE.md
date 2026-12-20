@@ -41,3 +41,13 @@ Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbx`, Typer). Use `uv` for e
   tokens never reach output; `LBX_DEBUG=1` adds the stack frames (never exception messages).
 - POSTs (login, writes) never follow redirects: a 307/308 would replay credentials/body at the target.
 - A diary write whose connection fails after submission is exit 1 with `details.outcome: unknown`, not a retryable exit 6.
+- Every Letterboxd request goes through `LetterboxdSession._send`: it paces, follows GET
+  redirects itself (each hop paced) and raises `BlockedError` for challenges and 403/429, so
+  callers never parse challenge pages. Never call `session.get`/`post` directly.
+- Pacer state (`pacing.json` + lock, token bucket, cooldown, strikes, login times) is shared
+  by all processes and accounts. `--max-wait`/`LBX_MAX_WAIT` budgets throttle waits only;
+  pacing waits are free.
+- Retries: page GETs and watchlist add/remove retry once after a cooldown that fits the
+  budget; login and `diary add` never retry on a throttle signal or network failure.
+- Anti-throttling means pace, back off and report `retry_after_seconds`; no evasion (no proxies,
+  rotating IPs or challenge solving).
