@@ -78,7 +78,13 @@ class LetterboxdClient(LetterboxdSession):
             return slug
         parsed = urlparse(value if "//" in value else "//" + value)
         if (parsed.hostname or "").lower() == SHORT_HOST:
-            res = self.session.get(short_url(parsed.path.lstrip("/")), allow_redirects=False)
+            res = self._send(
+                "GET",
+                short_url(parsed.path.lstrip("/")),
+                kind="read",
+                retry=True,
+                allow_redirects=False,
+            )
             slug = _redirect_slug(res)
             if slug:
                 return slug
@@ -96,8 +102,11 @@ class LetterboxdClient(LetterboxdSession):
 
     def search(self, query: str, limit: int | None = None) -> list[Movie]:
         """Search movies by free text; raises NotFoundError when nothing matches."""
-        res = self.session.get(
+        res = self._send(
+            "GET",
             f"{BASE_URL}/s/search/{quote(query.strip(), safe='')}/?adult",
+            kind="read",
+            retry=True,
             impersonate=SEARCH_IMPERSONATE,
         )
         classify_status(res, what="search")
@@ -279,6 +288,7 @@ class LetterboxdClient(LetterboxdSession):
                 "__csrf": token,
             },
             f"diary entry for '{slug}'",
+            retry=False,  # a repeated save could log the movie twice
         )
 
     # TMDB id -> movie
@@ -288,7 +298,13 @@ class LetterboxdClient(LetterboxdSession):
 
         `/tmdb/<id>/` redirects to the movie page; no redirect or a 404 means no match.
         """
-        res = self.session.get(f"{BASE_URL}/tmdb/{int(tmdb_id)}/", allow_redirects=False)
+        res = self._send(
+            "GET",
+            f"{BASE_URL}/tmdb/{int(tmdb_id)}/",
+            kind="read",
+            retry=True,
+            allow_redirects=False,
+        )
         if res.status_code == 404:
             return None
         slug = _redirect_slug(res)

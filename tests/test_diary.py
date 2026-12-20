@@ -7,7 +7,13 @@ from lbx import cli
 from lbx.cli import main
 from lbx.letterboxd import LetterboxdClient, parse_diary_page, parse_sidebar_movie_id
 from lbx.letterboxd import client as client_module
-from lbx.output import AuthError, RejectedError, UpstreamChangedError, UsageError
+from lbx.output import (
+    AuthError,
+    BlockedError,
+    RejectedError,
+    UpstreamChangedError,
+    UsageError,
+)
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 SIDEBAR_URL = (
@@ -302,10 +308,21 @@ def test_add_sidebar_without_form_is_upstream_changed_not_auth(tmp_path):
 
 
 def test_add_sidebar_logged_out_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(tmp_path, {("GET", SIDEBAR_URL): FakeResponse(200, SIGNED_OUT)})
     with pytest.raises(AuthError):
         client.diary_add("seven-samurai")
-    assert session.count("POST", LOGIN_URL) == 2  # initial login + one re-login
+    assert session.count("POST", LOGIN_URL) == 1  # the expired cached session: one re-login
+    assert session.count("POST", SAVE_URL) == 0
+
+
+def test_add_relogin_right_after_a_fresh_login_is_refused(tmp_path):
+    client, session = make_client(tmp_path, {("GET", SIDEBAR_URL): FakeResponse(200, SIGNED_OUT)})
+    with pytest.raises(BlockedError) as exc:
+        client.diary_add("seven-samurai")
+    assert exc.value.exit_code == 6
+    assert exc.value.details["retry_after_seconds"] > 0
+    assert session.count("POST", LOGIN_URL) == 1  # no second login
     assert session.count("POST", SAVE_URL) == 0
 
 

@@ -126,11 +126,12 @@ def test_list_stale_session_relogs_in_once_and_retries(tmp_path):
 
 
 def test_list_logged_out_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     redirect = FakeResponse(302, headers={"Location": "/user/login/"})
     client, session = make_client(tmp_path, base_routes({("GET", PAGE1): redirect}))
     with pytest.raises(AuthError):
         client.watchlist_list()
-    assert session.count("POST", LOGIN_URL) == 2
+    assert session.count("POST", LOGIN_URL) == 1
 
 
 def test_watchlist_list_paginates_until_last_page(tmp_path):
@@ -223,6 +224,7 @@ def test_expired_session_triggers_one_relogin(tmp_path):
 
 
 def test_still_logged_out_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(
         tmp_path,
         base_routes({("POST", ADD_URL): json_response("watchlist_not_logged_in.json")}),

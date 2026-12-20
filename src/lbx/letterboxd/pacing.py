@@ -190,6 +190,10 @@ class Pacer:
 
     # public API
 
+    def now(self) -> float:
+        """The pacer's wall clock (epoch seconds)."""
+        return self._wall()
+
     def acquire(
         self, kind: Kind, *, budget: Budget, account: str | None, relogin: bool = False
     ) -> None:

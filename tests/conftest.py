@@ -20,6 +20,7 @@ def demo_app() -> typer.Typer:
 
 # --- fake HTTP transport for the Letterboxd client -------------------------------
 
+import itertools  # noqa: E402
 import json  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
@@ -78,6 +79,50 @@ class FakeSession:
 
     def count(self, method, url):
         return sum(1 for m, u, _ in self.calls if (m, u) == (method, url))
+
+
+class FakeClock:
+    """Wall clock and sleep that never really wait."""
+
+    def __init__(self):
+        self.now = 1_766_000_000.0
+        self.sleeps: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+_PACER_DIRS = itertools.count()
+
+
+def no_wait_pacer(directory: Path, **kwargs: Any):
+    """A real Pacer over a throwaway state directory, with fake time (never sleeps).
+
+    `directory` is only used to place the state next to it; each call gets its own."""
+    from lbx.letterboxd.pacing import Pacer
+
+    clock = FakeClock()
+    state_dir = directory.parent / f"{directory.name}-pacing-{next(_PACER_DIRS)}"
+    options: dict[str, Any] = {"rate": 5.0, "burst": 20}
+    options.update(kwargs)
+    pacer = Pacer(state_dir, wall=clock.time, sleep=clock.sleep, rng=lambda: 0.0, **options)
+    pacer.fake_clock = clock  # type: ignore[attr-defined]
+    return pacer
+
+
+@pytest.fixture(autouse=True)
+def _offline_pacing(request, tmp_path, monkeypatch):
+    """Unit tests never pace for real or touch the user's cache: clients built without an
+    explicit pacer get a no-wait one. Live tests keep the real pacer."""
+    if request.node.get_closest_marker("live"):
+        return
+    from lbx.letterboxd import session
+
+    monkeypatch.setattr(session, "default_pacer", lambda: no_wait_pacer(tmp_path))
 
 
 @pytest.fixture

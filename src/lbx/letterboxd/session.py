@@ -7,6 +7,7 @@ Session handling and login are ported from the original letterboxd_stats tool
 from __future__ import annotations
 
 import json
+import math
 import os
 import tempfile
 import time
@@ -17,9 +18,11 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from curl_cffi import requests
+from curl_cffi.requests.exceptions import RequestException
 from lxml import html as lxml_html
 
 from lbx import config
+from lbx.letterboxd.pacing import Budget, Kind, Pacer, parse_retry_after
 from lbx.letterboxd.urls import BASE_URL, LOGIN_URL
 from lbx.output import (
     AuthError,
@@ -41,6 +44,7 @@ HEADERS = {
     "Accept-Encoding": "gzip, deflate, br, zstd",
 }
 REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 10
 _LOGIN_PATHS = ("/user/login", "/sign-in")
 _LOGIN_FORM_XPATH = (
     "//form[contains(@action, 'login.do')] | //input[@name='password']"
@@ -54,6 +58,11 @@ def _is_login_path(path: str) -> bool:
     """True for the login pages themselves; an ordinary page whose path merely
     contains "sign-in" (e.g. /film/sign-in/) is not one."""
     return any(path == p or path.startswith(p + "/") for p in _LOGIN_PATHS)
+
+
+def default_pacer() -> Pacer:
+    """The pacer shared by every `lbx` process on this machine (patched in tests)."""
+    return Pacer(config.cache_dir())
 
 
 def new_session() -> Any:
@@ -178,6 +187,21 @@ def content_type(res: Any) -> str:
     return (res.headers.get("Content-Type") or res.headers.get("content-type") or "").lower()
 
 
+def _header(res: Any, name: str) -> str | None:
+    return res.headers.get(name) or res.headers.get(name.lower()) or None
+
+
+def throttle_signal(res: Any) -> bool:
+    """True when the response is Cloudflare pushing back: 403, 429 or a challenge page
+    (also one served with a success status). Binary and JSON bodies are never challenges."""
+    if res.status_code in (403, 429):
+        return True
+    mime = content_type(res)
+    if "application/zip" in mime or "application/json" in mime:
+        return False
+    return challenge_page(res)
+
+
 def challenge_page(res: Any) -> bool:
     """A Cloudflare-style interstitial served with a success status.
 
@@ -252,6 +276,8 @@ class LetterboxdSession:
         *,
         session: Any = None,
         account_dir: Path | None = None,
+        pacer: Pacer | None = None,
+        budget: Budget | None = None,
     ):
         self.username = username
         self._password = password
@@ -259,6 +285,8 @@ class LetterboxdSession:
         if account_dir is None and username:
             account_dir = config.account_dir(username)
         self._account_dir = account_dir
+        self.pacer = pacer if pacer is not None else default_pacer()
+        self.budget = budget if budget is not None else Budget(config.max_wait())
         self._warmed = False
         self._authed = False
 
@@ -378,9 +406,98 @@ class LetterboxdSession:
 
     # low level
 
+    @property
+    def _account_key(self) -> str | None:
+        """The pacer's account key: the account directory name, never the username."""
+        return self._account_dir.name if self._account_dir else None
+
+    def _call(self, method: str, url: str, kwargs: dict[str, Any]) -> Any:
+        return getattr(self.session, method.lower())(url, allow_redirects=False, **kwargs)
+
+    def _roundtrip(
+        self, method: str, url: str, kind: Kind, relogin: bool, follow: bool, kwargs: dict[str, Any]
+    ) -> Any:
+        """One paced request; GET redirects are followed hop by hop, each hop paced."""
+        self.pacer.acquire(kind, budget=self.budget, account=self._account_key, relogin=relogin)
+        res = self._call(method, url, kwargs)
+        hops = 0
+        while follow and res.status_code in REDIRECTS and hops < MAX_REDIRECTS:
+            location = redirect_location(res)
+            if not location:
+                break
+            target = urljoin(url, location)
+            if _is_login_path(urlparse(target).path):
+                break  # the logged-out signal: callers read the redirect itself
+            self.pacer.acquire("read", budget=self.budget, account=self._account_key)
+            res = self._call("GET", target, kwargs)
+            url = target
+            hops += 1
+        return res
+
+    def _report(self, kind: Kind, signal: bool, retry_after: float | None = None) -> None:
+        if signal:
+            self.pacer.report(True, retry_after)
+        elif kind == "write":
+            # the write already succeeded: a local pacer failure must not turn it into an
+            # error (a retry would repeat the write)
+            try:
+                self.pacer.report(False)
+            except OSError:
+                pass
+        else:
+            self.pacer.report(False)
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        kind: Kind,
+        retry: bool,
+        relogin: bool = False,
+        **kwargs: Any,
+    ) -> Any:
+        """The single choke point for Letterboxd requests.
+
+        Every request is paced through the shared pacer. A throttle signal (403, 429, a
+        challenge page, a timeout or connection error) is reported, which starts a shared
+        cooldown; with `retry` the request is sent once more after it (the wait is charged to
+        the budget). A signal that survives raises BlockedError carrying
+        `retry_after_seconds` (network errors are re-raised unchanged). Challenge pages are
+        raised here, so no caller ever parses one. POSTs and `allow_redirects=False` GETs
+        never follow redirects (a 307/308 would replay a body, credentials included)."""
+        follow = method == "GET" and bool(kwargs.pop("allow_redirects", True))
+        kwargs.pop("allow_redirects", None)
+        res: Any = None
+        error: RequestException | None = None
+        for _attempt in range(2 if retry else 1):
+            res, error = None, None
+            try:
+                res = self._roundtrip(method, url, kind, relogin, follow, kwargs)
+            except RequestException as exc:
+                error = exc
+            retry_after = None
+            signal = error is not None or throttle_signal(res)
+            if res is not None and signal:
+                retry_after = parse_retry_after(_header(res, "Retry-After"), self.pacer.now())
+            self._report(kind, signal, retry_after)
+            if not signal:
+                return res
+        if error is not None:
+            raise error
+        details: dict[str, Any] = {}
+        if res.status_code in (403, 429):
+            details["status_code"] = res.status_code
+            message = f"Letterboxd blocked or rate-limited the request (HTTP {res.status_code})"
+        else:
+            message = "Letterboxd served a challenge page"
+        wait = self.pacer.retry_after(kind, self._account_key)
+        details["retry_after_seconds"] = max(1, math.ceil(wait))
+        raise BlockedError(message, details)
+
     def _warm_up(self) -> None:
         if not self._warmed:
-            res = self.session.get(BASE_URL)
+            res = self._send("GET", BASE_URL, kind="read", retry=True)
             classify_status(res, what="session warm-up")
             self._warmed = True
 
@@ -414,12 +531,15 @@ class LetterboxdSession:
     def get(self, path_or_url: str, **kwargs: Any) -> Any:
         """GET without any status classification (callers classify)."""
         self._warm_up()
-        return self.session.get(urljoin(BASE_URL, path_or_url), **kwargs)
+        return self._send("GET", urljoin(BASE_URL, path_or_url), kind="read", retry=True, **kwargs)
 
     # auth
 
-    def login(self) -> None:
-        """Log in with the configured credentials and cache the session cookies."""
+    def login(self, *, relogin: bool = False) -> None:
+        """Log in with the configured credentials and cache the session cookies.
+
+        `relogin` marks the expired-cached-session path: the pacer lets one such login per
+        process through inside its login window."""
         if not self.username or self._password is None:
             raise AuthError("Credentials are required to log in")
         self._warmed = False
@@ -430,7 +550,9 @@ class LetterboxdSession:
             "__csrf": self.csrf(urlparse(LOGIN_URL).path),
         }
         # never follow a redirect: it would replay the credentials at the target
-        res = self.session.post(LOGIN_URL, data=payload, allow_redirects=False)
+        res = self._send(
+            "POST", LOGIN_URL, kind="login", retry=False, relogin=relogin, data=payload
+        )
         classify_status(res, what="login")
         reject_redirect(res, "login")
         body = _json_body(res, "login")
@@ -452,7 +574,7 @@ class LetterboxdSession:
 
     def relogin(self) -> None:
         self._authed = False
-        self.login()
+        self.login(relogin=True)
 
     def authed_request(
         self,
@@ -465,22 +587,43 @@ class LetterboxdSession:
         log in again and retry exactly once with a freshly read CSRF token (the one
         scoped to `csrf_path`)."""
         self.ensure_login()
+        before = self._cookie_snapshot()
         res = send(self.csrf(csrf_path))
         if logged_out(res):
+            # Safe to resubmit even a write: an explicit logged-out answer means the
+            # server did not act on the request (nothing was saved).
             self.relogin()
+            before = self._cookie_snapshot()
             res = send(self.csrf(csrf_path))
             if logged_out(res):
                 raise AuthError("Letterboxd session is not logged in after re-login")
+        if self._cookie_snapshot() != before:
+            try:
+                self._save_cookies()  # best effort: rotated cookies keep the cache current
+            except OSError:
+                pass
         return res
 
+    def _cookie_snapshot(self) -> list[tuple[str, str, str, str]]:
+        return sorted(
+            (r["domain"], r["path"], r["name"], r["value"]) for r in self._cookie_records()
+        )
+
     def post_json(
-        self, url: str, make_data: Callable[[str], dict[str, Any]], what: str
+        self,
+        url: str,
+        make_data: Callable[[str], dict[str, Any]],
+        what: str,
+        *,
+        retry: bool = True,
     ) -> dict[str, Any]:
         """POST a JSON write endpoint (payload rebuilt per attempt) and classify the result."""
         target = urljoin(BASE_URL, url)
         res = self.authed_request(
-            # no redirects: they would replay the POST body at the target
-            lambda token: self.session.post(target, data=make_data(token), allow_redirects=False),
+            # POSTs never follow redirects: they would replay the body at the target
+            lambda token: self._send(
+                "POST", target, kind="write", retry=retry, data=make_data(token)
+            ),
             logged_out=is_logged_out_json,
             csrf_path=urlparse(target).path,
         )

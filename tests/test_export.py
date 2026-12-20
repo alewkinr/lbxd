@@ -317,14 +317,16 @@ def test_non_zip_response_is_upstream_changed_without_headers(tmp_path):
 
 
 def test_html_response_triggers_one_relogin_then_succeeds(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(
         tmp_path, {("GET", EXPORT_URL): [html_response(), zip_response()]}
     )
     assert client.download_export() == ZIP_BYTES
-    assert session.count("POST", LOGIN_URL) == 2
+    assert session.count("POST", LOGIN_URL) == 1
 
 
 def test_html_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(tmp_path, {("GET", EXPORT_URL): html_response()})
     with pytest.raises(AuthError):
         client.download_export()

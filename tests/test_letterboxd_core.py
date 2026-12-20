@@ -316,13 +316,26 @@ def test_relogin_once_after_logged_out_signal(tmp_path):
 
 
 def test_second_logged_out_signal_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     logged_out = FakeResponse(200, json_data={"result": False, "errorCodes": ["must.be.logged.in"]})
     routes = {("POST", ADD_URL): logged_out, ("POST", LOGIN_URL): login_ok()}
     client, session = make_client(tmp_path, routes)
     with pytest.raises(AuthError):
         client.post_json("/film/seven-samurai/add-to-watchlist/", lambda t: {"__csrf": t}, "add")
     assert session.count("POST", ADD_URL) == 2
-    assert session.count("POST", LOGIN_URL) == 2  # initial login + the single retry login
+    assert session.count("POST", LOGIN_URL) == 1  # the single re-login of the expired session
+
+
+def test_relogin_right_after_a_fresh_login_is_refused(tmp_path):
+    logged_out = FakeResponse(200, json_data={"result": False, "errorCodes": ["must.be.logged.in"]})
+    routes = {("POST", ADD_URL): logged_out, ("POST", LOGIN_URL): login_ok()}
+    client, session = make_client(tmp_path, routes)
+    with pytest.raises(BlockedError) as exc:
+        client.post_json("/film/seven-samurai/add-to-watchlist/", lambda t: {"__csrf": t}, "add")
+    assert exc.value.exit_code == 6
+    assert exc.value.details["retry_after_seconds"] > 0
+    assert session.count("POST", LOGIN_URL) == 1
+    assert session.count("POST", ADD_URL) == 1
 
 
 def test_no_retry_without_explicit_signal(tmp_path):
@@ -437,6 +450,7 @@ def test_write_posts_never_follow_redirects(tmp_path):
 
 
 def test_write_redirected_to_login_counts_as_logged_out(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     redirect = FakeResponse(302, headers={"Location": "/user/login/"})
     client, session = make_client(
         tmp_path,
@@ -446,7 +460,7 @@ def test_write_redirected_to_login_counts_as_logged_out(tmp_path):
         },
     )
     client.post_json("/film/seven-samurai/add-to-watchlist/", lambda t: {"__csrf": t}, "add")
-    assert session.count("POST", LOGIN_URL) == 2  # initial login plus one re-login
+    assert session.count("POST", LOGIN_URL) == 1  # the expired session's one re-login
 
 
 @pytest.mark.parametrize(
