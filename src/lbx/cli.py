@@ -107,6 +107,10 @@ def search(
     emit(Status.OK, {"movies": [m.to_dict() for m in movies]})
 
 
+REFRESH_OPTION = typer.Option(
+    False, "--refresh", help="Skip the 15-minute list cache and read from Letterboxd."
+)
+
 watchlist_app = typer.Typer(help="Manage the watchlist.", no_args_is_help=False)
 app.add_typer(watchlist_app, name="watchlist")
 
@@ -116,10 +120,20 @@ def watchlist_list(
     limit: int = typer.Option(
         DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of movies."
     ),
+    refresh: bool = REFRESH_OPTION,
 ) -> None:
     """List the watchlist (`truncated` is true when more movies exist)."""
-    movies, truncated = _page(make_client(authenticated=True).watchlist_list(limit + 1), limit)
-    emit(Status.OK, {"movies": [m.to_dict() for m in movies], "truncated": truncated})
+    read = make_client(authenticated=True).watchlist_read(limit, refresh)
+    movies, truncated = _page(read.items, limit)
+    emit(
+        Status.OK,
+        {
+            "movies": [m.to_dict() for m in movies],
+            "truncated": truncated,
+            "source": read.source,
+            "as_of": read.as_of,
+        },
+    )
 
 
 @watchlist_app.command("add")
@@ -146,10 +160,20 @@ def diary_list(
     limit: int = typer.Option(
         DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of entries."
     ),
+    refresh: bool = REFRESH_OPTION,
 ) -> None:
     """List diary entries, newest first (`truncated` is true when more exist)."""
-    entries, truncated = _page(make_client(authenticated=True).diary_list(since, limit + 1), limit)
-    emit(Status.OK, {"entries": [e.to_dict() for e in entries], "truncated": truncated})
+    read = make_client(authenticated=True).diary_read(since, limit, refresh)
+    entries, truncated = _page(read.items, limit)
+    emit(
+        Status.OK,
+        {
+            "entries": [e.to_dict() for e in entries],
+            "truncated": truncated,
+            "source": read.source,
+            "as_of": read.as_of,
+        },
+    )
 
 
 @diary_app.command("add")

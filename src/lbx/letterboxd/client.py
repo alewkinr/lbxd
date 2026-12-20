@@ -6,13 +6,14 @@ see LICENCE.
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from datetime import date
 from typing import Any
 from urllib.parse import quote, urljoin, urlparse
 
 from curl_cffi.requests.exceptions import RequestException
 
-from lbx import export
+from lbx import export, listcache
 from lbx.export import ExportStatus
 from lbx.letterboxd.parsers import (
     parse_diary_page,
@@ -38,6 +39,7 @@ from lbx.letterboxd.session import (
     sidebar_logged_out,
 )
 from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
+from lbx.listcache import ListCache, ListRead
 from lbx.models import DiaryEntry, Movie
 from lbx.output import (
     AuthError,
@@ -132,6 +134,85 @@ class LetterboxdClient(LetterboxdSession):
             except OSError:
                 pass
 
+    def _list_cache(self, name: str) -> ListCache | None:
+        return ListCache(self._account_dir, name) if self._account_dir is not None else None
+
+    def _cache_update(self, name: str, update: Callable[[ListCache], None]) -> None:
+        """Best effort write-through: the write already succeeded, so a cache failure
+        must not turn it into an error (a retry could duplicate the write)."""
+        cache = self._list_cache(name)
+        if cache is None:
+            return
+        try:
+            update(cache)
+        except (OSError, LbxError):
+            pass
+
+    def _read_list[T](
+        self,
+        name: str,
+        decode: Callable[[dict[str, Any]], T],
+        encode: Callable[[T], dict[str, Any]],
+        fetch: Callable[[int], list[T]],
+        limit: int,
+        since: str | None,
+        refresh: bool,
+    ) -> ListRead[T]:
+        """Up to `limit + 1` items, from the list cache when it can serve them."""
+        want = limit + 1
+        cache = self._list_cache(name)
+        generation: int | None = None
+        if cache is not None:
+            try:
+                if not refresh:
+                    hit = cache.serve(want, since)
+                    if hit is not None:
+                        return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
+                generation = cache.generation()
+            except (OSError, LbxError, KeyError, TypeError, ValueError):
+                cache = None  # unusable cache: read live and do not store
+        items = fetch(want)
+        fetched_at = listcache._now()
+        if cache is not None and generation is not None:
+            natural = len(items) < want  # the list (or the --since window) ended by itself
+            try:
+                cache.store(
+                    [encode(i) for i in items],
+                    complete=natural and since is None,
+                    since=since if natural else None,
+                    generation=generation,
+                    fetched_at=fetched_at,
+                )
+            except (OSError, LbxError):
+                pass
+        return ListRead(items, "live", listcache.iso(fetched_at))
+
+    def watchlist_read(self, limit: int, refresh: bool = False) -> ListRead[Movie]:
+        """Up to `limit + 1` watchlist movies (the extra one tells the list was cut)."""
+        if not self.username:
+            raise AuthError("Credentials are required to read the watchlist")
+        return self._read_list(
+            "watchlist", Movie.from_dict, Movie.to_dict, self.watchlist_list, limit, None, refresh
+        )
+
+    def diary_read(
+        self, since: str | None, limit: int, refresh: bool = False
+    ) -> ListRead[DiaryEntry]:
+        """Up to `limit + 1` diary entries on/after `since` (newest first)."""
+        if since is not None:
+            validate_date(since)
+        if not self.username:
+            raise AuthError("Credentials are required to read the diary")
+        return self._read_list(
+            "diary",
+            DiaryEntry.from_dict,
+            DiaryEntry.to_dict,
+            lambda n: self.diary_list(since, n),
+            limit,
+            since,
+            refresh,
+        )
+
     def watchlist_add(self, value: str) -> Movie:
         """Add a movie to the watchlist; returns the movie."""
         return self._watchlist_write(value, "add-to-watchlist")
@@ -148,6 +229,10 @@ class LetterboxdClient(LetterboxdSession):
             f"{action.replace('-', ' ')} for '{found.slug}'",
         )
         self._mark_export_stale()
+        if action == "add-to-watchlist":
+            self._cache_update(listcache.WATCHLIST, lambda c: c.prepend(found.to_dict()))
+        else:
+            self._cache_update(listcache.WATCHLIST, lambda c: c.remove(found.slug or ""))
         return found
 
     def watchlist_list(self, limit: int | None = None) -> list[Movie]:
@@ -257,12 +342,16 @@ class LetterboxdClient(LetterboxdSession):
             # the request may have reached Letterboxd before the connection failed: a
             # blind retry could log the film twice (exit 1, not the retryable exit 6)
             self._mark_export_stale()  # the history may have changed
+            self._cache_update(listcache.DIARY, ListCache.drop)
             raise LbxError(
                 f"Diary entry for '{found.slug}' may or may not have been saved "
                 "(network failure while submitting); check `lbx diary list` before retrying",
                 {"outcome": "unknown", "slug": found.slug, "error": type(exc).__name__},
             ) from exc
         self._mark_export_stale()
+        # logging a movie can also take it off the watchlist
+        self._cache_update(listcache.DIARY, ListCache.drop)
+        self._cache_update(listcache.WATCHLIST, ListCache.drop)
         return DiaryEntry(found, watched_on, rating, liked, rewatch)
 
     def _save_diary_entry(

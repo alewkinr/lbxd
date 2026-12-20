@@ -272,14 +272,14 @@
 - Modify: `tests/test_watchlist.py`
 - Modify: `tests/test_diary.py`
 
-- [ ] add `Movie.from_dict` / `DiaryEntry.from_dict` mirroring `to_dict`
-- [ ] create `listcache.py`: per-account `lists/watchlist.json` and `lists/diary.json` with `fetched_at`, `generation`, `complete` (and the `--since` date reached for diary prefixes), TTL 15 minutes, read-modify-write under `filelock`, atomic replace, corrupt file treated as a miss
-- [ ] serve reads from the cache: complete lists serve any request; partial lists cut off at `n` serve requests for at most `n - 1` items; `--since` and the limit are applied to cached entries; `--since` reads are stored only as prefixes, never as complete
-- [ ] store live reads only when the cache `generation` is unchanged since the fetch started
-- [ ] write-through, all best-effort after a successful write: `watchlist add` prepends, `watchlist remove` drops, `diary add` drops the diary and watchlist caches, a `diary add` with `outcome: "unknown"` drops the diary cache; every write bumps `generation`
-- [ ] add `--refresh` to `watchlist list` and `diary list`, and `source` + `as_of` to their JSON output
-- [ ] write tests: cache hit sends no request; expiry refetches; `--refresh` bypasses; write-through after add/remove (including adding a movie already cached); diary add clears both caches; unknown-outcome diary add clears the diary cache; a `--since` read followed by an unrestricted read fetches again; a 101-item default read serves a later default read; a fetch superseded by a concurrent write is not stored; a failing cache write after a successful remote write does not fail the command; corrupt cache file; output fields
-- [ ] run tests - must pass before next task
+- [x] add `Movie.from_dict` / `DiaryEntry.from_dict` mirroring `to_dict`
+- [x] create `listcache.py`: per-account `lists/watchlist.json` and `lists/diary.json` with `fetched_at`, `generation`, `complete` (and the `--since` date reached for diary prefixes), TTL 15 minutes, read-modify-write under `filelock`, atomic replace, corrupt file treated as a miss
+- [x] serve reads from the cache: complete lists serve any request; partial lists cut off at `n` serve requests for at most `n - 1` items; `--since` and the limit are applied to cached entries; `--since` reads are stored only as prefixes, never as complete
+- [x] store live reads only when the cache `generation` is unchanged since the fetch started
+- [x] write-through, all best-effort after a successful write: `watchlist add` prepends, `watchlist remove` drops, `diary add` drops the diary and watchlist caches, a `diary add` with `outcome: "unknown"` drops the diary cache; every write bumps `generation`
+- [x] add `--refresh` to `watchlist list` and `diary list`, and `source` + `as_of` to their JSON output
+- [x] write tests: cache hit sends no request; expiry refetches; `--refresh` bypasses; write-through after add/remove (including adding a movie already cached); diary add clears both caches; unknown-outcome diary add clears the diary cache; a `--since` read followed by an unrestricted read fetches again; a 101-item default read serves a later default read; a fetch superseded by a concurrent write is not stored; a failing cache write after a successful remote write does not fail the command; corrupt cache file; output fields
+- [x] run tests - must pass before next task
 
 ### Task 5: Zero-cost export-backed watchlist reads
 

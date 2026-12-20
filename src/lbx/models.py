@@ -32,6 +32,19 @@ class Movie:
             data["tmdb_id"] = self.tmdb_id
         return data
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Movie:
+        """Inverse of `to_dict` (raises KeyError/TypeError/ValueError on malformed data)."""
+        return cls(
+            slug=data["slug"],
+            title=data["title"],
+            year=data["year"],
+            directors=[str(d) for d in data["directors"]],
+            url=data["url"],
+            letterboxd_id=data["letterboxd_id"],
+            tmdb_id=data.get("tmdb_id"),
+        )
+
 
 @dataclass
 class DiaryEntry:
@@ -49,3 +62,14 @@ class DiaryEntry:
             "liked": self.liked,
             "rewatch": self.rewatch,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DiaryEntry:
+        """Inverse of `to_dict` (raises KeyError/TypeError/ValueError on malformed data)."""
+        return cls(
+            movie=Movie.from_dict(data["movie"]),
+            watched_on=data["watched_on"],
+            rating=data["rating"],
+            liked=bool(data["liked"]),
+            rewatch=bool(data["rewatch"]),
+        )
