@@ -1,3 +1,4 @@
+import csv
 import io
 import json
 import zipfile
@@ -7,7 +8,7 @@ from pathlib import Path
 import pytest
 from conftest import FIXTURES, FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, export
+from lbx import cli, export, filelock
 from lbx.cli import main
 from lbx.letterboxd import LetterboxdClient
 from lbx.output import AuthError, BlockedError, LbxError, UpstreamChangedError
@@ -317,14 +318,16 @@ def test_non_zip_response_is_upstream_changed_without_headers(tmp_path):
 
 
 def test_html_response_triggers_one_relogin_then_succeeds(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(
         tmp_path, {("GET", EXPORT_URL): [html_response(), zip_response()]}
     )
     assert client.download_export() == ZIP_BYTES
-    assert session.count("POST", LOGIN_URL) == 2
+    assert session.count("POST", LOGIN_URL) == 1
 
 
 def test_html_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(tmp_path, {("GET", EXPORT_URL): html_response()})
     with pytest.raises(AuthError):
         client.download_export()
@@ -475,8 +478,8 @@ def test_non_finite_ratings_are_not_ratings(tmp_path):
 
 
 def test_locking_is_never_silently_skipped(tmp_path, monkeypatch):
-    monkeypatch.setattr(export, "fcntl", None)
-    monkeypatch.setattr(export, "msvcrt", None)
+    monkeypatch.setattr(filelock, "fcntl", None)
+    monkeypatch.setattr(filelock, "msvcrt", None)
     with pytest.raises(LbxError), export._locked(tmp_path, exclusive=True):
         pytest.fail("lock should not be granted")
 
@@ -491,8 +494,61 @@ def test_windows_style_locking_is_used_without_fcntl(tmp_path, monkeypatch):
         def locking(fd, mode, nbytes):
             calls.append(mode)
 
-    monkeypatch.setattr(export, "fcntl", None)
-    monkeypatch.setattr(export, "msvcrt", FakeMsvcrt)
+    monkeypatch.setattr(filelock, "fcntl", None)
+    monkeypatch.setattr(filelock, "msvcrt", FakeMsvcrt)
     installed(tmp_path)
     export.read_export(tmp_path)
     assert calls and calls[0] == 2 and calls[-1] == 0 and calls.count(2) == calls.count(0)
+
+
+# --- watchlist_if_fresh ------------------------------------------------------------
+
+
+def watchlist_zip(rows="2024-05-01,Yojimbo,1961,https://boxd.it/2bfy\n"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", "Date,Name,Year,Letterboxd URI\n" + rows)
+    return buffer.getvalue()
+
+
+def test_watchlist_if_fresh_reads_rows_and_reports_resolution(tmp_path):
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    found = export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW)
+    assert [r.slug for r in found.rows] == ["yojimbo"]
+    assert found.downloaded_at == NOW and found.resolved
+    partial = export.watchlist_if_fresh(tmp_path, lambda _uri: None, now=NOW)
+    assert partial.resolved is False
+
+
+def test_watchlist_if_fresh_rejects_old_stale_flagged_and_missing(tmp_path):
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # no export
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    later = NOW + timedelta(hours=25)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=later) is None  # old
+    export.mark_stale(tmp_path)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # stale meta
+    export.install_export(tmp_path, watchlist_zip(), now=NOW)
+    (tmp_path / export.STALE_MARKER).write_text(datetime.now(UTC).isoformat())
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None  # flagged
+
+
+def test_watchlist_if_fresh_without_csv_or_with_broken_csv(tmp_path):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watched.csv", "Date,Name,Year,Letterboxd URI\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", "wrong,header\n1,2\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None
+
+
+def test_watchlist_if_fresh_survives_an_oversized_csv_field(tmp_path):
+    big = "x" * (csv.field_size_limit() + 10)
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr("watchlist.csv", f"Date,Name,Year,Letterboxd URI\n2024-01-01,{big},1,u\n")
+    export.install_export(tmp_path, buffer.getvalue(), now=NOW)
+    assert export.watchlist_if_fresh(tmp_path, SLUGS.get, now=NOW) is None

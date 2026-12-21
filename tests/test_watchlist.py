@@ -1,12 +1,21 @@
+import io
 import json
+import time
+import zipfile
+from datetime import UTC, datetime, timedelta
 
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
+from lbx import cli, export, listcache, moviecache
 from lbx.cli import main
 from lbx.export import mark_stale
+from lbx.exportread import watchlist_offline
 from lbx.letterboxd import LetterboxdClient, parse_watchlist_page
+from lbx.letterboxd.pacing import Budget
+from lbx.listcache import ListCache
+from lbx.models import Movie
+from lbx.moviecache import MovieCache
 from lbx.output import AuthError, NotFoundError, RejectedError, UpstreamChangedError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
@@ -126,11 +135,12 @@ def test_list_stale_session_relogs_in_once_and_retries(tmp_path):
 
 
 def test_list_logged_out_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     redirect = FakeResponse(302, headers={"Location": "/user/login/"})
     client, session = make_client(tmp_path, base_routes({("GET", PAGE1): redirect}))
     with pytest.raises(AuthError):
         client.watchlist_list()
-    assert session.count("POST", LOGIN_URL) == 2
+    assert session.count("POST", LOGIN_URL) == 1
 
 
 def test_watchlist_list_paginates_until_last_page(tmp_path):
@@ -223,6 +233,7 @@ def test_expired_session_triggers_one_relogin(tmp_path):
 
 
 def test_still_logged_out_after_relogin_is_auth_error(tmp_path):
+    (tmp_path / "session.json").write_text(json.dumps({"com.xk72.webparts.csrf": "old"}))
     client, session = make_client(
         tmp_path,
         base_routes({("POST", ADD_URL): json_response("watchlist_not_logged_in.json")}),
@@ -306,3 +317,268 @@ def test_cli_rejection_exit_7(monkeypatch, tmp_path, capsys):
     assert exc.value.code == 7
     err = json.loads(capsys.readouterr().err)
     assert err["error"]["details"]["messages"] == ["Full."]
+
+
+# --- export-backed reads -----------------------------------------------------------
+
+DIARY_PAGE = "https://letterboxd.com/alice/diary/films/page/1/"
+EXPORT_ROWS = (
+    "2024-01-05,Ran,1985,https://boxd.it/2b0k\n"
+    "2024-05-01,Yojimbo,1961,https://boxd.it/2bfy\n"
+    "2023-03-02,Stalker,1979,https://boxd.it/2bdk\n"
+)
+KNOWN = {"2b0k": "ran", "2bfy": "yojimbo", "2bdk": "stalker"}
+
+
+@pytest.fixture
+def clock(monkeypatch):
+    state = {"now": time.time()}
+    monkeypatch.setattr(listcache, "now", lambda: state["now"])
+    return state
+
+
+def export_zip(rows=EXPORT_ROWS, name="watchlist.csv"):
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w") as archive:
+        archive.writestr(name, "Date,Name,Year,Letterboxd URI\n" + rows)
+    return buffer.getvalue()
+
+
+def install(tmp_path, *, age=timedelta(minutes=5), **kw):
+    when = datetime.now(UTC) - age
+    export.install_export(tmp_path, export_zip(**kw), now=when)
+    return when
+
+
+def know(tmp_path, ids=KNOWN, *, shared=True):
+    """Teach the movie cache (shared movies table or the account's short ids) the mappings."""
+    cache = MovieCache(None, moviecache.movies_db_path(), account_dir=tmp_path)
+    for short_id, slug in ids.items():
+        if shared:
+            cache._store(Movie(slug=slug, title=slug, short_id=short_id))
+        else:
+            cache._db.execute("INSERT INTO acct.short_ids VALUES (?, ?)", (short_id, slug))
+    cache._db.commit()
+    cache.close()
+
+
+def export_read(client, **kw):
+    """`watchlist_read(10)` the way the CLI wires it, with the export as offline source."""
+    return client.watchlist_read(10, offline=watchlist_offline(client), **kw)
+
+
+def live_routes():
+    return base_routes(
+        {("GET", PAGE1): FakeResponse(200, load_fixture("watchlist_last_page.html"))}
+    )
+
+
+def test_fresh_fully_resolved_export_serves_with_zero_requests(tmp_path, clock):
+    when = install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    read = export_read(client)
+    assert session.calls == []
+    assert read.source == "export"
+    assert read.as_of == listcache.iso(when.timestamp())
+    assert [m.slug for m in read.items] == ["yojimbo", "ran", "stalker"]  # newest added first
+    assert read.items[0].title == "Yojimbo" and read.items[0].year == 1961
+    assert read.items[0].url == "https://letterboxd.com/film/yojimbo/"
+
+
+def test_mapping_known_only_in_account_short_ids_counts_as_resolved(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path, shared=False)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client).source == "export"
+    assert session.calls == []
+
+
+def test_one_unresolved_short_link_falls_back_to_live(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path, {"2b0k": "ran", "2bfy": "yojimbo"})
+    client, session = make_client(tmp_path, live_routes())
+    read = export_read(client)
+    assert read.source == "live" and session.count("GET", PAGE1) == 1
+
+
+@pytest.mark.parametrize("case", ["stale", "old", "no_csv", "no_export"])
+def test_unusable_export_falls_back_to_live(tmp_path, clock, case):
+    if case == "old":
+        install(tmp_path, age=timedelta(hours=30))
+    elif case == "no_csv":
+        install(tmp_path, name="watched.csv")
+    elif case == "stale":
+        install(tmp_path)
+        export.mark_stale(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client).source == "live"
+    assert session.count("GET", PAGE1) == 1
+
+
+def test_export_older_than_a_recent_refresh_is_not_used(tmp_path, clock):
+    install(tmp_path, age=timedelta(minutes=30))
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client, refresh=True).source == "live"
+    assert session.count("GET", PAGE1) == 1
+    clock["now"] += 20 * 60  # the cached read has expired, the export is still older
+    read = export_read(client)
+    assert read.source == "live" and session.count("GET", PAGE1) == 2
+
+
+def test_refresh_never_uses_the_export(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client, refresh=True).source == "live"
+
+
+def test_export_result_is_not_stored_in_the_list_cache(tmp_path, clock):
+    when = install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    first = client.watchlist_read(2, offline=watchlist_offline(client))
+    assert first.source == "export" and len(first.items) == 3  # limit + 1: cut is visible
+    clock["now"] = when.timestamp() + 60
+    second = client.watchlist_read(
+        10, offline=watchlist_offline(client)
+    )  # served from the export again, never from the cache
+    assert second.source == "export" and second.as_of == first.as_of
+    assert [m.slug for m in second.items] == ["yojimbo", "ran", "stalker"]
+    assert session.calls == []
+    assert not (tmp_path / "lists" / "watchlist.json").exists()  # thinner than a live read
+
+
+def test_expired_export_cache_is_served_from_the_export_again(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    client, session = make_client(tmp_path, live_routes())
+    first = export_read(client)
+    clock["now"] += 3600
+    again = export_read(client)
+    assert again.source == "export" and again.as_of == first.as_of
+    assert session.calls == []
+
+
+def test_unwritable_list_cache_still_serves_the_export(tmp_path, clock, monkeypatch):
+    install(tmp_path)
+    know(tmp_path)
+
+    def broken(*_a, **_k):
+        raise OSError("read-only")
+
+    monkeypatch.setattr(ListCache, "store", broken)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client).source == "export"
+
+
+def test_unreadable_movie_database_falls_back_to_live(tmp_path, clock, monkeypatch):
+    install(tmp_path)
+
+    def broken():
+        raise OSError("no cache")
+
+    monkeypatch.setattr(moviecache, "movies_db_path", broken)
+    client, session = make_client(tmp_path, live_routes())
+    assert export_read(client).source == "live"
+
+
+def test_anonymous_client_has_no_export_path(tmp_path, clock):
+    client = LetterboxdClient(session=FakeSession(), account_dir=None)
+    assert watchlist_offline(client)(None) is None
+
+
+def test_diary_never_uses_the_export(tmp_path, clock):
+    install(tmp_path)
+    know(tmp_path)
+    routes = base_routes({("GET", DIARY_PAGE): FakeResponse(200, load_fixture("diary_page1.html"))})
+    client, session = make_client(tmp_path, routes)
+    read = client.diary_read(None, 2)
+    assert read.source == "live" and session.count("GET", DIARY_PAGE) == 1
+
+
+def test_same_day_export_rows_come_newest_first_like_the_live_list(tmp_path, clock):
+    rows = (
+        "2023-03-02,Stalker,1979,https://boxd.it/2bdk\n"  # a day's rows are listed oldest first
+        "2023-03-02,Ran,1985,https://boxd.it/2b0k\n"
+    )
+    install(tmp_path, rows=rows)
+    know(tmp_path)
+    client, _ = make_client(tmp_path, live_routes())
+    assert [m.slug for m in export_read(client).items] == [
+        "ran",
+        "stalker",
+    ]
+
+
+def test_a_failed_watchlist_write_may_have_applied_so_cache_and_export_go_stale(tmp_path, clock):
+    from curl_cffi.requests.exceptions import Timeout
+
+    def boom(_session):
+        raise Timeout("slow")
+
+    routes = base_routes({("POST", ADD_URL): boom})
+    routes[("GET", PAGE1)] = FakeResponse(200, load_fixture("watchlist_last_page.html"))
+    client, session = make_client(tmp_path, routes)
+    export_read(client)  # fills the list cache
+    assert (tmp_path / "lists" / "watchlist.json").exists()
+    with pytest.raises(Timeout):
+        client.watchlist_add("seven-samurai")
+    client.budget = Budget(3600)  # the two timeouts started a long shared cooldown
+    assert export_read(client).source == "live"  # the cached list was dropped
+
+
+def test_a_write_overlapping_another_write_drops_the_cached_list(tmp_path, clock):
+    routes = base_routes({("POST", ADD_URL): json_response("watchlist_add_ok.json")})
+    routes[("GET", PAGE1)] = FakeResponse(200, load_fixture("watchlist_last_page.html"))
+    client, session = make_client(tmp_path, routes)
+    client.watchlist_read(10)  # fills the list cache
+    cache = ListCache(tmp_path, "watchlist")
+    original = client.post_json
+
+    def overlapping(*args, **kwargs):
+        result = original(*args, **kwargs)
+        cache.prepend({"slug": "other"})  # another process wrote while this POST ran
+        return result
+
+    client.post_json = overlapping
+    client.watchlist_add("seven-samurai")
+    assert cache.serve(1) is None  # response order is not write order: forget the list
+
+
+def test_an_export_served_read_drops_the_older_cached_list(tmp_path, clock):
+    when = install(tmp_path, age=timedelta(minutes=5))
+    know(tmp_path)
+    client, _ = make_client(tmp_path, live_routes())
+    cache = ListCache(tmp_path, "watchlist")
+    generation = cache.snapshot()[0]
+    cache.store(
+        [{"slug": "old"}],
+        complete=True,
+        since=None,
+        generation=generation,
+        fetched_at=when.timestamp() - 60,
+    )
+    clock["now"] = when.timestamp() + 1
+    assert export_read(client).source == "export"
+    assert cache.serve(1) is None
+
+
+def test_a_retried_write_that_fails_may_have_applied_so_caches_go_stale(tmp_path, clock):
+    from curl_cffi.requests.exceptions import Timeout
+
+    server_error = FakeResponse(500, text="oops")
+
+    def boom(_session):
+        raise Timeout("slow")
+
+    routes = base_routes({("POST", ADD_URL): [boom, server_error]})
+    routes[("GET", PAGE1)] = FakeResponse(200, load_fixture("watchlist_last_page.html"))
+    client, _ = make_client(tmp_path, routes)
+    client.budget = Budget(3600)
+    client.watchlist_read(10)
+    with pytest.raises(Exception, match="HTTP 500"):
+        client.watchlist_add("seven-samurai")
+    assert ListCache(tmp_path, "watchlist").serve(1) is None

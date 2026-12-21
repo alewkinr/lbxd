@@ -14,13 +14,14 @@ from lbx.letterboxd.parsers import (
     validate_date,
     validate_rating,
 )
-from lbx.letterboxd.session import check_json_result
+from lbx.letterboxd.session import check_json_result, cooldown_details
 from lbx.letterboxd.urls import LOGIN_URL, movie_url, short_id_from_uri, short_url, slug_from_url
 
 __all__ = [
     "LOGIN_URL",
     "LetterboxdClient",
     "check_json_result",
+    "cooldown_details",
     "movie_url",
     "parse_diary_page",
     "parse_movie_page",

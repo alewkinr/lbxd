@@ -24,6 +24,9 @@ Python 3.12 or newer.
 | `LBX_USERNAME` | `watchlist`, `diary`, `export`, `profile`, `recommend-candidates` |
 | `LBX_PASSWORD` | same as above |
 | `TMDB_API_KEY` | `recommend-candidates` (a TMDB v3 API key or a v4 read access token) |
+| `LBX_RATE` | optional: sustained Letterboxd requests per second, default `1`, allowed `0.1` to `5` |
+| `LBX_BURST` | optional: requests allowed in a burst, default `4`, allowed `1` to `20` |
+| `LBX_MAX_WAIT` | optional: seconds to wait out a throttle cooldown, default `60`, allowed `0` to `3600` |
 
 Credentials are read from the environment only, never from arguments or output. A missing
 variable exits with code 3 and a message naming it. `search` and `movie` need no credentials.
@@ -37,10 +40,10 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | --- | --- |
 | `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
 | `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist list [--limit N]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
+| `lbx watchlist list [--limit N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool, "source", "as_of"}` |
 | `lbx watchlist add <slug\|url>` | `{"status": "added", "movie": Movie}` |
 | `lbx watchlist remove <slug\|url>` | `{"status": "removed", "movie": Movie}` |
-| `lbx diary list [--since YYYY-MM-DD] [--limit N]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
+| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool, "source", "as_of"}` |
 | `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "logged", ...}` |
 | `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
@@ -58,6 +61,15 @@ Movie record:
 
 `watchlist list` and `diary list` return at most `--limit` items (default 100);
 `"truncated": true` means more exist.
+
+`source` says where the list came from: `"live"` (read from Letterboxd now), `"cache"`
+(the 15-minute list cache) or `"export"` (a watchlist built from the downloaded export, with
+no Letterboxd request). `as_of` is the UTC time of that data: the read time for `live`, the
+original read time for `cache`, the export download time for `export`. `--refresh` skips the
+cache and the export and always reads from Letterboxd. Movies from an `export` read carry only
+`slug`, `title`, `year` and `url` (`directors` is empty and `letterboxd_id` is null), and such
+a read is not stored in the list cache; use `--refresh` when `letterboxd_id` matters
+(the live watchlist read does not provide `directors` either).
 
 Diary list entry (`rating` is 0.5 to 5.0 or `null`):
 
@@ -110,8 +122,46 @@ up to 20, most recent first), chosen internally.
 
 `profile` and `recommend-candidates` use the data export, which needs one Letterboxd
 request per movie the first time it is seen (two for a movie known only by its
-`boxd.it` short link: a redirect lookup, then the movie page; throttled to about 2 per
-second). The first run on a large history can take minutes; later runs use the movie cache.
+`boxd.it` short link: a redirect lookup, then the movie page; paced by the shared limiter,
+by default about 1 per second, see Rate limiting and backoff). The first run on a large
+history can take minutes, and longer when a throttle cooldown exceeds `--max-wait` (the run
+then exits 6 with `retry_after_seconds`); later runs use the movie cache.
+
+## Rate limiting and backoff
+
+Letterboxd sits behind Cloudflare, which answers bursts with 403/429, a "Just a moment..."
+page or timeouts. `lbx` acts like one polite browser and never works around a block.
+
+- Pacing: every Letterboxd request goes through a token bucket (`LBX_RATE` requests per second
+  sustained, bursts of up to `LBX_BURST`, a little random jitter, at least 2 s between writes).
+  The state is kept in `pacing.json` in the cache directory and shared by all `lbx` processes
+  and accounts, so many short runs still add up to one polite client. TMDB requests are not paced.
+- Backoff: a 429, a 403 that is a Cloudflare block (a challenge, `cf-mitigated` or
+  `Retry-After`; a plain 403 such as a private profile is not), a 503 with `cf-mitigated` or
+  `Retry-After`, a challenge page (even with HTTP 200), a timeout or a connection reset
+  (DNS, TLS and refused connections are local and do not count) starts a cooldown that every process respects: 30 s, doubling per consecutive
+  strike up to 600 s. A longer `Retry-After` header wins (capped at 3600 s). While strikes
+  remain the rate is halved; one strike is forgiven per 5 quiet minutes.
+- Waiting budget: `--max-wait SECONDS` (global option, before the command; default
+  `LBX_MAX_WAIT`, 60) limits only the time spent waiting out throttle cooldowns, including the
+  wait before a retry. Ordinary pacing waits do not count, so a long `profile` run still
+  completes. If a cooldown is longer than the budget left, `lbx` exits 6 without sending
+  anything. `--max-wait 0` never waits out a cooldown.
+- Retries: page reads and watchlist add/remove are retried once after the cooldown, if it fits
+  the budget. Login and `diary add` are never retried after a throttle signal or network
+  failure.
+- Logins: at most one login per account per 5 minutes. A second one inside that window exits 6
+  instead of sending, because repeated logins get the IP flagged. The one exception is a
+  single re-login per process after the cached session expired, allowed once 30 s have passed
+  since the last login.
+- Exit 6 errors caused by a throttle signal or a refused wait carry
+  `error.details.retry_after_seconds` (whole seconds): wait at least that long before the next
+  `lbx` call. A plain 403 (no Cloudflare block) and network failures without an active
+  cooldown carry no hint (`details` is empty or holds only the status).
+- List cache: `watchlist list` and `diary list` reuse a per-account cache for 15 minutes.
+  `watchlist add|remove` and `diary add` update it, so your own writes show up at once.
+  A fresh export that resolves without network can answer `watchlist list` with no request.
+  Changes made on the website are not seen until the cache expires or you pass `--refresh`.
 
 ## Status values
 
@@ -125,7 +175,7 @@ nothing to stdout. Argument-parsing failures use the same format.
 | Exit | Meaning |
 | --- | --- |
 | 0 | success |
-| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list` before retrying) |
+| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list --refresh` before retrying) |
 | 2 | usage error |
 | 3 | auth: missing credentials or login failed |
 | 4 | not found: no search results, unknown slug |
@@ -139,6 +189,8 @@ Under `platformdirs.user_cache_dir("lbx")`:
 
 - `accounts/<username>-<hash>/session.json`: login cookies (mode 0600), reused until the session expires
 - `accounts/<username>-<hash>/export/`: extracted export CSVs and `meta.json` (download time, `stale` flag)
+- `accounts/<username>-<hash>/lists/`: the `watchlist` and `diary` list caches (15 minutes)
+- `pacing.json`, `pacing.lock`: shared pacing and cooldown state (all accounts, per IP)
 - `movies.sqlite`: public movie data (slug, ids, title, year, directors), shared by all accounts
 
 The export is reused for 24 hours. A successful watchlist or diary write marks it stale, so
@@ -184,6 +236,11 @@ LBX_LIVE_WRITE=1 LBX_USERNAME=... LBX_PASSWORD=... uv run pytest -m live
 The credentialed check asserts the parsed watchlist and diary have the expected types and
 fields (an empty account passes with empty lists), so a markup change fails there. The
 watchlist/diary fixtures were written by hand and still need real, sanitized captures.
+
+The live suite is paced too: one login per run and one shared pacing state, so a run sends
+far fewer requests than the commands would. Run it rarely; if a run reports a block, wait
+a few minutes (the live tests do not print `retry_after_seconds`; `lbx` commands do) before
+trying again.
 
 Checks that need unset variables skip cleanly. The write check removes its movie in
 fixture teardown, even when an assertion fails, and verifies the watchlist is back to

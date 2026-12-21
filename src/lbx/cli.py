@@ -13,7 +13,9 @@ from curl_cffi.requests.exceptions import RequestException
 
 from lbx import __version__, config, export
 from lbx.export import ExportData
-from lbx.letterboxd import LetterboxdClient
+from lbx.exportread import watchlist_offline
+from lbx.letterboxd import LetterboxdClient, cooldown_details
+from lbx.letterboxd.pacing import Budget
 from lbx.moviecache import MovieCache
 from lbx.output import BlockedError, LbxError, Status, UsageError, emit, fail
 from lbx.profile import DEFAULT_CANDIDATE_LIMIT, build_profile, recommend_candidates
@@ -33,21 +35,45 @@ def _version_callback(value: bool) -> None:
         raise typer.Exit()
 
 
+_budget: Budget | None = None  # one per invocation, shared by every client it builds
+
+
 @app.callback()
 def root(
     version: bool = typer.Option(
         False, "--version", callback=_version_callback, is_eager=True, help="Show version."
     ),
+    max_wait: str | None = typer.Option(
+        None,
+        "--max-wait",
+        metavar="SECONDS",
+        help="Longest total wait for Letterboxd throttling, 0-3600 (default: LBX_MAX_WAIT or 60).",
+    ),
 ) -> None:
     """lbx root command."""
+    global _budget
+    seconds = (
+        config.validate_max_wait(max_wait, "--max-wait")
+        if max_wait is not None
+        else config.max_wait()
+    )
+    _budget = Budget(seconds)
+
+
+def _shared_budget() -> Budget:
+    global _budget
+    if _budget is None:  # the root callback did not run (library use)
+        _budget = Budget(config.max_wait())
+    return _budget
 
 
 def make_client(*, authenticated: bool = False) -> LetterboxdClient:
     """Build the Letterboxd client (patched in tests)."""
+    budget = _shared_budget()
     if authenticated:
         username, password = config.get_credentials()
-        return LetterboxdClient(username, password)
-    return LetterboxdClient()
+        return LetterboxdClient(username, password, budget=budget)
+    return LetterboxdClient(budget=budget)
 
 
 def _page[T](items: Sequence[T], limit: int) -> tuple[list[T], bool]:
@@ -81,6 +107,10 @@ def search(
     emit(Status.OK, {"movies": [m.to_dict() for m in movies]})
 
 
+REFRESH_OPTION = typer.Option(
+    False, "--refresh", help="Skip the 15-minute list cache and read from Letterboxd."
+)
+
 watchlist_app = typer.Typer(help="Manage the watchlist.", no_args_is_help=False)
 app.add_typer(watchlist_app, name="watchlist")
 
@@ -90,10 +120,21 @@ def watchlist_list(
     limit: int = typer.Option(
         DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of movies."
     ),
+    refresh: bool = REFRESH_OPTION,
 ) -> None:
     """List the watchlist (`truncated` is true when more movies exist)."""
-    movies, truncated = _page(make_client(authenticated=True).watchlist_list(limit + 1), limit)
-    emit(Status.OK, {"movies": [m.to_dict() for m in movies], "truncated": truncated})
+    client = make_client(authenticated=True)
+    read = client.watchlist_read(limit, refresh, watchlist_offline(client))
+    movies, truncated = _page(read.items, limit)
+    emit(
+        Status.OK,
+        {
+            "movies": [m.to_dict() for m in movies],
+            "truncated": truncated,
+            "source": read.source,
+            "as_of": read.as_of,
+        },
+    )
 
 
 @watchlist_app.command("add")
@@ -120,10 +161,20 @@ def diary_list(
     limit: int = typer.Option(
         DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of entries."
     ),
+    refresh: bool = REFRESH_OPTION,
 ) -> None:
     """List diary entries, newest first (`truncated` is true when more exist)."""
-    entries, truncated = _page(make_client(authenticated=True).diary_list(since, limit + 1), limit)
-    emit(Status.OK, {"entries": [e.to_dict() for e in entries], "truncated": truncated})
+    read = make_client(authenticated=True).diary_read(since, limit, refresh)
+    entries, truncated = _page(read.items, limit)
+    emit(
+        Status.OK,
+        {
+            "entries": [e.to_dict() for e in entries],
+            "truncated": truncated,
+            "source": read.source,
+            "as_of": read.as_of,
+        },
+    )
 
 
 @diary_app.command("add")
@@ -221,7 +272,7 @@ def _error_for(exc: Exception) -> LbxError:
     if os.environ.get("LBX_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
         _print_frames(exc)
     if isinstance(exc, RequestException):
-        return BlockedError(f"Network request failed ({type(exc).__name__})")
+        return BlockedError(f"Network request failed ({type(exc).__name__})", cooldown_details())
     return LbxError(f"Unexpected error ({type(exc).__name__})")
 
 

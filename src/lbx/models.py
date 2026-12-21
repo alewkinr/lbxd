@@ -2,8 +2,16 @@
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Any
+
+
+def _finite(value: int | float) -> bool:
+    try:
+        return math.isfinite(value)
+    except OverflowError:  # an integer too large for a float
+        return False
 
 
 @dataclass
@@ -32,6 +40,33 @@ class Movie:
             data["tmdb_id"] = self.tmdb_id
         return data
 
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> Movie:
+        """Inverse of `to_dict` (raises KeyError/TypeError/ValueError on malformed data)."""
+        slug, title, year = data["slug"], data["title"], data["year"]
+        directors, url, lid = data["directors"], data["url"], data["letterboxd_id"]
+        tmdb_id = data.get("tmdb_id")
+        if not isinstance(title, str):
+            raise TypeError("title")
+        if year is not None and (isinstance(year, bool) or not isinstance(year, int)):
+            raise TypeError("year")
+        if not isinstance(directors, list) or not all(isinstance(d, str) for d in directors):
+            raise TypeError("directors")
+        for name, value in (("slug", slug), ("url", url), ("letterboxd_id", lid)):
+            if value is not None and not isinstance(value, str):
+                raise TypeError(name)
+        if tmdb_id is not None and (isinstance(tmdb_id, bool) or not isinstance(tmdb_id, int)):
+            raise TypeError("tmdb_id")
+        return cls(
+            slug=slug,
+            title=title,
+            year=year,
+            directors=list(directors),
+            url=url,
+            letterboxd_id=lid,
+            tmdb_id=tmdb_id,
+        )
+
 
 @dataclass
 class DiaryEntry:
@@ -49,3 +84,24 @@ class DiaryEntry:
             "liked": self.liked,
             "rewatch": self.rewatch,
         }
+
+    @classmethod
+    def from_dict(cls, data: dict[str, Any]) -> DiaryEntry:
+        """Inverse of `to_dict` (raises KeyError/TypeError/ValueError on malformed data)."""
+        watched_on, rating = data["watched_on"], data["rating"]
+        liked, rewatch = data["liked"], data["rewatch"]
+        if watched_on is not None and not isinstance(watched_on, str):
+            raise TypeError("watched_on")
+        if rating is not None and (
+            isinstance(rating, bool) or not isinstance(rating, int | float) or not _finite(rating)
+        ):
+            raise ValueError("rating")
+        if not isinstance(liked, bool) or not isinstance(rewatch, bool):
+            raise TypeError("liked/rewatch")
+        return cls(
+            movie=Movie.from_dict(data["movie"]),
+            watched_on=watched_on,
+            rating=rating,
+            liked=liked,
+            rewatch=rewatch,
+        )

@@ -15,7 +15,6 @@ from lbx.letterboxd import movie_url, short_id_from_uri, short_url
 from lbx.models import Movie
 from lbx.output import NotFoundError
 
-MIN_INTERVAL = 0.5  # seconds between network lookups (~2/s)
 MISS_TTL = 30 * 24 * 3600.0  # seconds a negative result is trusted
 _CHUNK = 500  # slugs per IN (...) query, well under SQLite's variable limit
 _MOVIE_ONLY = "(tmdb_category IS NULL OR tmdb_category = 'movie')"  # TV entries never match
@@ -57,6 +56,11 @@ def _private_file(path: Path) -> None:
     os.chmod(path, 0o600)
 
 
+def movies_db_path() -> Path:
+    """The shared public movie database as the client opens it (patched in tests)."""
+    return config.cache_dir() / "movies.sqlite"
+
+
 class MovieSource(Protocol):
     """The Letterboxd lookups the cache needs (`LetterboxdClient` provides them)."""
 
@@ -69,7 +73,7 @@ class MovieCache:
     """Cache over a Letterboxd client (`get_movie`, `resolve_tmdb_id`).
 
     A miss fetches the movie page once; negative results (no Letterboxd match) are
-    cached too, for 30 days. Network lookups are throttled.
+    cached too, for 30 days. Network lookups are paced by the client's shared pacer.
     """
 
     def __init__(
@@ -78,19 +82,11 @@ class MovieCache:
         path: Path | None = None,
         *,
         account_dir: Path | None = None,
-        min_interval: float = MIN_INTERVAL,
-        sleep: Callable[[float], None] = time.sleep,
-        clock: Callable[[], float] = time.monotonic,
         wall: Callable[[], float] = time.time,
     ):
         self.client = client
         self.path = path if path is not None else config.cache_dir() / "movies.sqlite"
-        self._min_interval = min_interval
-        self._sleep = sleep
-        self._clock = clock
         self._wall = wall
-        self._last: float | None = None
-        self._last_cost = 1
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         _private_file(self.path)
         self._db = sqlite3.connect(self.path)
@@ -121,17 +117,6 @@ class MovieCache:
 
     def close(self) -> None:
         self._db.close()
-
-    # throttling
-
-    def _throttle(self, cost: int = 1) -> None:
-        """Wait out the previous lookup; `cost` is how many HTTP requests this one makes."""
-        if self._last is not None:
-            wait = self._min_interval * self._last_cost - (self._clock() - self._last)
-            if wait > 0:
-                self._sleep(wait)
-        self._last = self._clock()
-        self._last_cost = cost
 
     # storage
 
@@ -190,8 +175,7 @@ class MovieCache:
                 (kind, key, self._wall()),
             )
 
-    def _fetch(self, value: str, requests: int = 1) -> Movie | None:
-        self._throttle(requests)
+    def _fetch(self, value: str) -> Movie | None:
         try:
             return self.client.get_movie(value)
         except NotFoundError:
@@ -221,6 +205,23 @@ class MovieCache:
 
         return self._lookup("slug", slug, self._row("slug = ?", slug), fetch)
 
+    def cached_slug(self, short_id: str) -> str | None:
+        """Slug for a boxd.it short id known to the shared movies table or the account's
+        `short_ids`; never touches the network."""
+        row = self._db.execute(
+            "SELECT slug FROM movies WHERE letterboxd_lid = ?", (short_id,)
+        ).fetchone()
+        if row is None:
+            row = self._db.execute(
+                "SELECT slug FROM acct.short_ids WHERE short_id = ?", (short_id,)
+            ).fetchone()
+        return row[0] if row else None
+
+    def cached_slug_for_uri(self, uri: str) -> str | None:
+        """Cache-only resolver for export rows (None when unknown)."""
+        short_id = short_id_from_uri(uri)
+        return self.cached_slug(short_id) if short_id else None
+
     def by_short_id(self, short_id: str) -> Movie | None:
         """Movie behind a boxd.it short id; every id that resolves is remembered, so
         ids that are not the film's own (diary entries) are fetched only once."""
@@ -232,7 +233,7 @@ class MovieCache:
             cached = self._row("slug = ?", row[0]) if row else None
 
         def fetch() -> Movie | None:
-            movie = self._fetch(short_url(short_id), requests=2)  # redirect + page
+            movie = self._fetch(short_url(short_id))
             if movie is None:
                 return None
             if movie.short_id is None:
@@ -251,7 +252,6 @@ class MovieCache:
         cached = self._row(f"tmdb_id = ? AND {_MOVIE_ONLY}", tmdb_id)
 
         def fetch() -> Movie | None:
-            self._throttle()
             slug = self.client.resolve_tmdb_id(tmdb_id)
             movie = self.by_slug(slug) if slug else None
             if movie is None or movie.tmdb_category == "tv":

@@ -20,6 +20,7 @@ def demo_app() -> typer.Typer:
 
 # --- fake HTTP transport for the Letterboxd client -------------------------------
 
+import itertools  # noqa: E402
 import json  # noqa: E402
 from pathlib import Path  # noqa: E402
 from typing import Any  # noqa: E402
@@ -80,6 +81,53 @@ class FakeSession:
         return sum(1 for m, u, _ in self.calls if (m, u) == (method, url))
 
 
+class FakeClock:
+    """Wall clock and sleep that never really wait."""
+
+    def __init__(self):
+        self.now = 1_766_000_000.0
+        self.sleeps: list[float] = []
+
+    def time(self) -> float:
+        return self.now
+
+    def sleep(self, seconds: float) -> None:
+        self.sleeps.append(seconds)
+        self.now += seconds
+
+
+_PACER_DIRS = itertools.count()
+
+
+def no_wait_pacer(directory: Path, **kwargs: Any):
+    """A real Pacer over a throwaway state directory, with fake time (never sleeps).
+
+    `directory` is only used to place the state next to it; each call gets its own."""
+    from lbx.letterboxd.pacing import Pacer
+
+    clock = FakeClock()
+    state_dir = directory.parent / f"{directory.name}-pacing-{next(_PACER_DIRS)}"
+    options: dict[str, Any] = {"rate": 5.0, "burst": 20}
+    options.update(kwargs)
+    pacer = Pacer(state_dir, wall=clock.time, sleep=clock.sleep, rng=lambda: 0.0, **options)
+    pacer.fake_clock = clock  # type: ignore[attr-defined]
+    return pacer
+
+
+@pytest.fixture(autouse=True)
+def _offline_pacing(request, tmp_path, monkeypatch):
+    """Unit tests never pace for real or touch the user's cache: clients built without an
+    explicit pacer get a no-wait one. Live tests keep the real pacer."""
+    if request.node.get_closest_marker("live"):
+        return
+    from lbx.letterboxd import session
+
+    monkeypatch.setattr(session, "default_pacer", lambda: no_wait_pacer(tmp_path))
+    from lbx import moviecache
+
+    monkeypatch.setattr(moviecache, "movies_db_path", lambda: tmp_path / "shared-movies.sqlite")
+
+
 @pytest.fixture
 def fixture_text():
     return load_fixture
@@ -94,22 +142,39 @@ def pytest_collection_modifyitems(items):
             item.add_marker(pytest.mark.live)
 
 
-@pytest.fixture
-def public_client():
+@pytest.fixture(scope="session")
+def live_pacing_dir(tmp_path_factory):
+    """One throwaway pacing directory for the whole live run: the real pacer, but never the
+    user's shared pacing state."""
+    return tmp_path_factory.mktemp("live-pacing")
+
+
+@pytest.fixture(scope="session")
+def live_account_dir(tmp_path_factory):
+    """One throwaway account directory: the live suite never touches the user's real caches."""
+    return tmp_path_factory.mktemp("live-account")
+
+
+@pytest.fixture(scope="session")
+def public_client(live_pacing_dir):
     from lbx.letterboxd import LetterboxdClient
+    from lbx.letterboxd.pacing import Pacer
 
-    return LetterboxdClient()
+    return LetterboxdClient(pacer=Pacer(live_pacing_dir))
 
 
-@pytest.fixture
-def authed_client(tmp_path):
+@pytest.fixture(scope="session")
+def authed_client(live_pacing_dir, live_account_dir):
+    """One client (so one login) for the whole run, sharing the pacer and cookie cache."""
     from lbx import config
     from lbx.letterboxd import LetterboxdClient
+    from lbx.letterboxd.pacing import Pacer
     from lbx.output import AuthError
 
     try:
         user, password = config.get_credentials()  # exactly what the CLI would send
     except AuthError:
         pytest.skip("LBX_USERNAME / LBX_PASSWORD not set")
-    # throwaway account dir: the live suite never touches the user's real caches
-    return LetterboxdClient(user, password, account_dir=tmp_path)
+    return LetterboxdClient(
+        user, password, account_dir=live_account_dir, pacer=Pacer(live_pacing_dir)
+    )

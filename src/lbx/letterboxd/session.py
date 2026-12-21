@@ -6,9 +6,9 @@ Session handling and login are ported from the original letterboxd_stats tool
 
 from __future__ import annotations
 
+import contextlib
 import json
-import os
-import tempfile
+import math
 import time
 from collections.abc import Callable
 from http.cookiejar import Cookie
@@ -17,9 +17,11 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 
 from curl_cffi import requests
+from curl_cffi.requests.exceptions import RequestException, Timeout
 from lxml import html as lxml_html
 
-from lbx import config
+from lbx import config, filelock
+from lbx.letterboxd.pacing import Budget, Kind, Pacer, parse_retry_after
 from lbx.letterboxd.urls import BASE_URL, LOGIN_URL
 from lbx.output import (
     AuthError,
@@ -40,7 +42,10 @@ HEADERS = {
     "Accept-Language": "en-US,en;q=0.5",
     "Accept-Encoding": "gzip, deflate, br, zstd",
 }
+# A cache or pacer file that cannot be read or written is never fatal after a request succeeded.
+BEST_EFFORT = (OSError, LbxError)
 REDIRECTS = (301, 302, 303, 307, 308)
+MAX_REDIRECTS = 10
 _LOGIN_PATHS = ("/user/login", "/sign-in")
 _LOGIN_FORM_XPATH = (
     "//form[contains(@action, 'login.do')] | //input[@name='password']"
@@ -54,6 +59,24 @@ def _is_login_path(path: str) -> bool:
     """True for the login pages themselves; an ordinary page whose path merely
     contains "sign-in" (e.g. /film/sign-in/) is not one."""
     return any(path == p or path.startswith(p + "/") for p in _LOGIN_PATHS)
+
+
+def default_pacer() -> Pacer:
+    """The pacer shared by every `lbx` process on this machine (patched in tests)."""
+    return Pacer(config.cache_dir())
+
+
+def cooldown_details() -> dict[str, int]:
+    """`retry_after_seconds` while a shared throttle cooldown is active, else nothing."""
+    try:
+        pacer = default_pacer()
+        if pacer.cooldown_remaining() <= 0:
+            return {}
+        # the bucket refills only after the cooldown: the earliest request waits for both
+        left = pacer.retry_after("read")
+    except (OSError, LbxError):  # a local state problem must not hide the real error
+        return {}
+    return {"retry_after_seconds": max(1, math.ceil(left))}
 
 
 def new_session() -> Any:
@@ -178,12 +201,61 @@ def content_type(res: Any) -> str:
     return (res.headers.get("Content-Type") or res.headers.get("content-type") or "").lower()
 
 
+def _header(res: Any, name: str) -> str | None:
+    return res.headers.get(name) or res.headers.get(name.lower()) or None
+
+
+# curl codes for a peer that hung up
+CURLE_GOT_NOTHING = 52  # the server closed the connection without a reply
+CURLE_SEND_ERROR = 55
+CURLE_RECV_ERROR = 56  # connection reset by peer
+_RESET_CODES = (CURLE_GOT_NOTHING, CURLE_SEND_ERROR, CURLE_RECV_ERROR)
+
+
+def _counts_as_throttle(exc: RequestException) -> bool:
+    """Timeouts and connection resets look like Cloudflare dropping a client; DNS, TLS,
+    proxy and refused-connection failures are local and start no shared cooldown."""
+    return isinstance(exc, Timeout) or getattr(exc, "code", None) in _RESET_CODES
+
+
+_BLOCK_MARKERS = ("_cf_chl_opt", "just a moment...", "cf-error-details", "attention required")
+
+
+def _blocked_403(res: Any) -> bool:
+    """A 403 that is Cloudflare blocking (challenge or block page, `cf-mitigated`,
+    `Retry-After`), not Letterboxd refusing one resource (e.g. a private profile)."""
+    if _header(res, "cf-mitigated") or _header(res, "Retry-After"):
+        return True
+    try:
+        text = (res.text or "").lower()
+    except (ValueError, LookupError):  # undecodable body or unknown charset
+        return False
+    return any(marker in text for marker in _BLOCK_MARKERS)
+
+
+def throttle_signal(res: Any) -> bool:
+    """True when the response is Cloudflare pushing back: 429, a blocked 403, a 503 that
+    carries `cf-mitigated` or `Retry-After`, or a challenge page (also one served with a
+    success status). Binary and JSON bodies are never challenges."""
+    if res.status_code == 429:
+        return True
+    if res.status_code in (403, 503):
+        # a 503 is Cloudflare's challenge or "come back later" (headers or block-page body)
+        return _blocked_403(res)
+    mime = content_type(res)
+    if "application/zip" in mime or "application/json" in mime:
+        return False
+    return challenge_page(res)
+
+
 def challenge_page(res: Any) -> bool:
     """A Cloudflare-style interstitial served with a success status.
 
     Do not match "challenge-platform": Cloudflare injects a
     /cdn-cgi/challenge-platform/ script into every normal Letterboxd page.
     """
+    if (_header(res, "cf-mitigated") or "").lower() == "challenge":
+        return True
     text = res.text if res.status_code < 400 else ""
     return "_cf_chl_opt" in text or "Just a moment..." in text
 
@@ -252,6 +324,8 @@ class LetterboxdSession:
         *,
         session: Any = None,
         account_dir: Path | None = None,
+        pacer: Pacer | None = None,
+        budget: Budget | None = None,
     ):
         self.username = username
         self._password = password
@@ -259,8 +333,12 @@ class LetterboxdSession:
         if account_dir is None and username:
             account_dir = config.account_dir(username)
         self._account_dir = account_dir
+        self.pacer = pacer if pacer is not None else default_pacer()
+        self.budget = budget if budget is not None else Budget(config.max_wait())
         self._warmed = False
         self._authed = False
+        self._stamp: tuple[int, int] | None = None  # session file as this process last saw it
+        self.write_sent = False  # a write request left this process (its outcome may be unknown)
 
     # session cache
 
@@ -277,6 +355,7 @@ class LetterboxdSession:
         path = self.session_path
         if path is None or not path.is_file():
             return False
+        stamp = self._file_stamp()  # before reading: a later replacement then shows up as a change
         try:
             data = json.loads(path.read_text())
         except (OSError, ValueError):
@@ -296,6 +375,7 @@ class LetterboxdSession:
         self.session.cookies.clear()
         for name, record in records:
             self._restore_cookie(name, record)
+        self._stamp = stamp
         self._warmed = True
         return True
 
@@ -360,27 +440,157 @@ class LetterboxdSession:
             if cookie.value is not None
         ]
 
+    def _file_stamp(self) -> tuple[int, int] | None:
+        """(mtime, size) of the cached session file, None when there is none."""
+        path = self.session_path
+        try:
+            stat = path.stat() if path is not None else None
+        except OSError:
+            return None
+        return (stat.st_mtime_ns, stat.st_size) if stat is not None else None
+
     def _save_cookies(self) -> None:
         path = self.session_path
         if path is None:
             return
-        path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        # unique temp file per process: concurrent logins never share one
-        fd, tmp_name = tempfile.mkstemp(prefix=path.name + ".", suffix=".tmp", dir=path.parent)
-        try:
-            with os.fdopen(fd, "w") as fh:
-                fh.write(json.dumps({"version": 2, "cookies": self._cookie_records()}))
-            os.chmod(tmp_name, 0o600)
-            os.replace(tmp_name, path)
-        except BaseException:
-            Path(tmp_name).unlink(missing_ok=True)
-            raise
+        # unique 0600 temp file per process: concurrent logins never share one
+        filelock.atomic_write(path, json.dumps({"version": 2, "cookies": self._cookie_records()}))
+        self._stamp = self._file_stamp()
+
+    def _save_rotated_cookies(self) -> None:
+        """Re-save cookies a response rotated, unless another process replaced the cached
+        session since this one loaded or saved it (a delayed response must not overwrite a
+        fresher login with older cookies)."""
+        path = self.session_path
+        if path is None:
+            return
+        with filelock.locked(path.with_name("session.lock")):
+            if self._file_stamp() == self._stamp:
+                self._save_cookies()
 
     # low level
 
+    @property
+    def _account_key(self) -> str | None:
+        """The pacer's account key: the account directory name, never the username."""
+        return self._account_dir.name if self._account_dir else None
+
+    def _call(self, method: str, url: str, kwargs: dict[str, Any]) -> Any:
+        return getattr(self.session, method.lower())(url, allow_redirects=False, **kwargs)
+
+    def _roundtrip(
+        self, method: str, url: str, kind: Kind, relogin: bool, follow: bool, kwargs: dict[str, Any]
+    ) -> Any:
+        """One paced request; GET redirects are followed hop by hop, each hop paced."""
+        self.pacer.acquire(kind, budget=self.budget, account=self._account_key, relogin=relogin)
+        if kind == "write":
+            self.write_sent = True
+        res = self._call(method, url, kwargs)
+        hop_kwargs = kwargs
+        hops = 0
+        while follow and res.status_code in REDIRECTS:
+            location = redirect_location(res)
+            if not location:
+                break
+            target = urljoin(url, location)
+            if urlparse(target).scheme not in ("http", "https"):
+                raise UpstreamChangedError("Letterboxd redirected to an unsupported address")
+            if _is_login_path(urlparse(target).path):
+                break  # the logged-out signal: callers read the redirect itself
+            if hops >= MAX_REDIRECTS:
+                # a loop would drain the pacer for nothing; not a throttle signal either
+                raise UpstreamChangedError("Letterboxd redirected the request too many times")
+            self.pacer.acquire("read", budget=self.budget, account=self._account_key)
+            if urlparse(target).netloc != urlparse(url).netloc:
+                # never hand caller-supplied credentials to another origin
+                hop_kwargs = {
+                    k: v for k, v in hop_kwargs.items() if k not in ("headers", "cookies", "auth")
+                }
+            res = self._call("GET", target, hop_kwargs)
+            url = target
+            hops += 1
+        return res
+
+    def _report(self, signal: bool, retry_after: float | None = None) -> None:
+        if signal:
+            self.pacer.report(True, retry_after)
+            return
+        # the request already succeeded (a write may be applied): a local pacer failure
+        # must not turn it into an error, and a retry would repeat the write
+        with contextlib.suppress(*BEST_EFFORT):
+            self.pacer.report(False)
+
+    def _send(
+        self,
+        method: str,
+        url: str,
+        *,
+        kind: Kind,
+        retry: bool,
+        relogin: bool = False,
+        data_factory: Callable[[], dict[str, Any]] | None = None,
+        **kwargs: Any,
+    ) -> Any:
+        """The single choke point for Letterboxd requests.
+
+        Every request is paced through the shared pacer. A throttle signal (403, 429, a
+        challenge page, a timeout or connection error) is reported, which starts a shared
+        cooldown; with `retry` the request is sent once more after it (the wait is charged to
+        the budget). A signal that survives raises BlockedError carrying
+        `retry_after_seconds` (network errors are re-raised unchanged). Challenge pages are
+        raised here, so no caller ever parses one. POSTs and `allow_redirects=False` GETs
+        never follow redirects (a 307/308 would replay a body, credentials included).
+        `data_factory` rebuilds the form body per attempt (a throttled response may rotate
+        the CSRF cookie, so a retry must not resend the old token)."""
+        follow = method == "GET" and bool(kwargs.pop("allow_redirects", True))
+        kwargs.pop("allow_redirects", None)
+        res: Any = None
+        error: RequestException | None = None
+        for _attempt in range(2 if retry else 1):
+            res, error = None, None
+            if data_factory is not None:
+                kwargs["data"] = data_factory()
+            try:
+                res = self._roundtrip(method, url, kind, relogin, follow, kwargs)
+            except RequestException as exc:
+                error = exc
+            retry_after = None
+            if error is not None and not _counts_as_throttle(error):
+                raise error  # DNS, TLS, proxy, offline: local trouble, not Cloudflare pushing back
+            signal = error is not None or throttle_signal(res)
+            if res is not None and signal:
+                retry_after = parse_retry_after(_header(res, "Retry-After"), self.pacer.now())
+            try:
+                self._report(signal, retry_after)
+            except BEST_EFFORT:
+                if error is not None:
+                    raise error from None  # the network failure is the news, not the pacer file
+                # the block is the news; the cooldown could not be recorded
+                details = {"status_code": res.status_code}
+                if retry_after is not None:
+                    details["retry_after_seconds"] = max(1, math.ceil(retry_after))
+                raise BlockedError(
+                    f"Letterboxd blocked or rate-limited the request (HTTP {res.status_code})",
+                    details,
+                ) from None
+            if not signal:
+                return res
+        if error is not None:
+            raise error
+        details: dict[str, Any] = {}
+        if res.status_code in (403, 429, 503):
+            details["status_code"] = res.status_code
+            message = f"Letterboxd blocked or rate-limited the request (HTTP {res.status_code})"
+        else:
+            message = "Letterboxd served a challenge page"
+        with contextlib.suppress(*BEST_EFFORT):  # the block is the news, not a pacer file
+            wait = self.pacer.retry_after(kind, self._account_key, relogin)
+            details["retry_after_seconds"] = max(1, math.ceil(wait))
+        raise BlockedError(message, details)
+
     def _warm_up(self) -> None:
         if not self._warmed:
-            res = self.session.get(BASE_URL)
+            res = self._send("GET", BASE_URL, kind="read", retry=True)
             classify_status(res, what="session warm-up")
             self._warmed = True
 
@@ -414,12 +624,15 @@ class LetterboxdSession:
     def get(self, path_or_url: str, **kwargs: Any) -> Any:
         """GET without any status classification (callers classify)."""
         self._warm_up()
-        return self.session.get(urljoin(BASE_URL, path_or_url), **kwargs)
+        return self._send("GET", urljoin(BASE_URL, path_or_url), kind="read", retry=True, **kwargs)
 
     # auth
 
-    def login(self) -> None:
-        """Log in with the configured credentials and cache the session cookies."""
+    def login(self, *, relogin: bool = False) -> None:
+        """Log in with the configured credentials and cache the session cookies.
+
+        `relogin` marks the expired-cached-session path: the pacer lets one such login per
+        process through inside its login window."""
         if not self.username or self._password is None:
             raise AuthError("Credentials are required to log in")
         self._warmed = False
@@ -430,7 +643,17 @@ class LetterboxdSession:
             "__csrf": self.csrf(urlparse(LOGIN_URL).path),
         }
         # never follow a redirect: it would replay the credentials at the target
-        res = self.session.post(LOGIN_URL, data=payload, allow_redirects=False)
+        try:
+            res = self._send(
+                "POST", LOGIN_URL, kind="login", retry=False, relogin=relogin, data=payload
+            )
+        except RequestException as exc:
+            # the attempt is on record: the login window, not only a cooldown, bars the next one
+            details: dict[str, Any] = {}
+            with contextlib.suppress(*BEST_EFFORT):
+                wait = self.pacer.retry_after("login", self._account_key)
+                details["retry_after_seconds"] = max(1, math.ceil(wait))
+            raise BlockedError(f"Network request failed ({type(exc).__name__})", details) from exc
         classify_status(res, what="login")
         reject_redirect(res, "login")
         body = _json_body(res, "login")
@@ -439,7 +662,11 @@ class LetterboxdSession:
         if body["result"] != "success":
             raise AuthError("Letterboxd login failed", {"messages": body.get("messages") or []})
         self._authed = True
-        self._save_cookies()
+        path = self.session_path
+        if path is not None:
+            # under the session lock, so a rotation check never straddles this replacement
+            with filelock.locked(path.with_name("session.lock")):
+                self._save_cookies()
 
     def ensure_login(self) -> None:
         """Reuse cached session cookies when present, otherwise log in."""
@@ -452,7 +679,7 @@ class LetterboxdSession:
 
     def relogin(self) -> None:
         self._authed = False
-        self.login()
+        self.login(relogin=True)
 
     def authed_request(
         self,
@@ -465,23 +692,49 @@ class LetterboxdSession:
         log in again and retry exactly once with a freshly read CSRF token (the one
         scoped to `csrf_path`)."""
         self.ensure_login()
-        res = send(self.csrf(csrf_path))
+        token = self.csrf(csrf_path)  # the warm-up may rotate cookies: snapshot after it
+        before = self._cookie_snapshot()
+        res = send(token)
         if logged_out(res):
+            # Safe to resubmit even a write: an explicit logged-out answer means the
+            # server did not act on the request (nothing was saved).
             self.relogin()
-            res = send(self.csrf(csrf_path))
+            token = self.csrf(csrf_path)
+            before = self._cookie_snapshot()
+            res = send(token)
             if logged_out(res):
                 raise AuthError("Letterboxd session is not logged in after re-login")
+        if self._cookie_snapshot() != before:
+            with contextlib.suppress(*BEST_EFFORT):  # best effort: rotated cookies keep the cache
+                self._save_rotated_cookies()
         return res
 
+    def _cookie_snapshot(self) -> list[tuple[str, str, str, str]]:
+        return sorted(
+            (r["domain"], r["path"], r["name"], r["value"]) for r in self._cookie_records()
+        )
+
     def post_json(
-        self, url: str, make_data: Callable[[str], dict[str, Any]], what: str
+        self,
+        url: str,
+        make_data: Callable[[str], dict[str, Any]],
+        what: str,
+        *,
+        retry: bool = True,
     ) -> dict[str, Any]:
         """POST a JSON write endpoint (payload rebuilt per attempt) and classify the result."""
         target = urljoin(BASE_URL, url)
+        path = urlparse(target).path
         res = self.authed_request(
-            # no redirects: they would replay the POST body at the target
-            lambda token: self.session.post(target, data=make_data(token), allow_redirects=False),
+            # POSTs never follow redirects: they would replay the body at the target
+            lambda token: self._send(
+                "POST",
+                target,
+                kind="write",
+                retry=retry,
+                data_factory=lambda: make_data(self._csrf_cookie(path) or token),
+            ),
             logged_out=is_logged_out_json,
-            csrf_path=urlparse(target).path,
+            csrf_path=path,
         )
         return check_json_result(res, what)
