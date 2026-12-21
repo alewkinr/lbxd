@@ -247,6 +247,30 @@ def parse_sidebar_movie_id(html_text: str) -> str | None:
     return match.group(1) if match else None
 
 
+_LID_RE = re.compile(r"[A-Za-z0-9]+")
+
+
+def parse_sidebar_movie_lid(html_text: str) -> str | None:
+    """Letterboxd LID of the movie (the short id the log-entry API calls `productionId`)
+    from the sidebar's `data-rateable-identifier` JSON ({"lid": "2axi", "uid": "film:51716"});
+    None when it is missing or does not belong to a film."""
+    try:
+        doc = lxml_html.fromstring(html_text)
+    except Exception:
+        return None
+    for raw in doc.xpath("//*[@data-rateable-identifier]/@data-rateable-identifier"):
+        try:
+            data = json.loads(raw)
+        except ValueError:
+            continue
+        if not isinstance(data, dict):
+            continue
+        uid, lid = data.get("uid"), data.get("lid")
+        if isinstance(uid, str) and _FILM_UID_RE.fullmatch(uid.strip()) and isinstance(lid, str):
+            return lid if _LID_RE.fullmatch(lid) else None
+    return None
+
+
 def validate_date(value: str) -> str:
     """Return `value` when it is a zero-padded YYYY-MM-DD date, else raise UsageError."""
     try:

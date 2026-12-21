@@ -20,7 +20,9 @@ Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbx`, Typer). Use `uv` for e
   under `tests/live/` and run only with `-m live`. Logged-in fixtures go through
   `scripts/sanitize_fixture.py`; non-captures carry `"_synthetic": true`. The hygiene test
   scans every fixture.
-- `save_diary_ok.json` is synthetic: diary add is unverified against a real account.
+- Diary add posts JSON to the site API (`/api/v0/production-log-entries`, CSRF in `X-CSRF-TOKEN`,
+  movie as its LID from the sidebar), not the HTML form action `/s/save-diary-entry` (404).
+  Verified live on 2026-12-20; `save_diary_ok.json` is still a synthetic response.
 - Keep the MIT attribution for ported scraping logic in `LICENCE`, the README and the
   module docstrings that port it.
 
