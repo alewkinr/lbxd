@@ -1,0 +1,37 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: tests and lint (Python ${{ matrix.python }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        # the oldest supported version (requires-python) and the latest
+        python: ["3.12", "3.15"]
+    steps:
+      - uses: actions/checkout@v7
+      # setup-uv publishes no moving major tag (`v10` does not resolve): pin the release
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: ${{ matrix.python }}
+          enable-cache: true
+      - run: uv sync --locked
+      # live tests (-m live) are deselected by default: they need credentials, and
+      # Cloudflare blocks datacenter IPs
+      - run: uv run pytest
+      - run: uv run ruff check
+      - run: uv run ruff format --check
