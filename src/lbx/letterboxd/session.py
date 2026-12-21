@@ -197,6 +197,47 @@ def check_json_result(res: Any, what: str) -> dict[str, Any]:
     return body
 
 
+API_PREFIX = "/api/v0"  # the site's own JSON API (the browser's `window.baseURL + "/api/v0"`)
+
+
+def is_logged_out_api(res: Any) -> bool:
+    """Explicit logged-out signal of the site API: 401 (the browser client's
+    `unauthorized`), or a redirect to the login page."""
+    if res.status_code == 401:
+        return True
+    if res.status_code in REDIRECTS:
+        return _is_login_path(urlparse(redirect_location(res) or "").path)
+    return False
+
+
+def _api_messages(body: dict[str, Any]) -> list[Any]:
+    messages = body.get("messages")
+    return messages if isinstance(messages, list) else []
+
+
+def check_api_result(res: Any, what: str) -> dict[str, Any]:
+    """Classify a site-API write response and return its JSON body.
+
+    The browser client accepts 200, 400 and 404 JSON answers; a 200 can still carry
+    `messages` of type `Error`, which the page treats as a failed save."""
+    reject_redirect(res, what)
+    is_json = content_type(res).startswith("application/json")
+    if res.status_code in (400, 404) and is_json:
+        body = _json_body(res, what)
+        raise RejectedError(
+            f"Letterboxd rejected {what} (HTTP {res.status_code})",
+            {"status_code": res.status_code, "messages": _api_messages(body)},
+        )
+    classify_status(res, what=what)
+    if not is_json:
+        raise UpstreamChangedError(f"Expected JSON from {what}", {"status_code": res.status_code})
+    body = _json_body(res, what)
+    messages = _api_messages(body)
+    if any(isinstance(m, dict) and m.get("type") == "Error" for m in messages):
+        raise RejectedError(f"Letterboxd rejected {what}", {"messages": messages})
+    return body
+
+
 def content_type(res: Any) -> str:
     return (res.headers.get("Content-Type") or res.headers.get("content-type") or "").lower()
 
@@ -738,3 +779,25 @@ class LetterboxdSession:
             csrf_path=path,
         )
         return check_json_result(res, what)
+
+    def post_api(self, path: str, body: dict[str, Any], what: str) -> dict[str, Any]:
+        """POST a JSON body to the site API (`/api/v0<path>`), as the page's own client
+        does: the CSRF token goes in `X-CSRF-TOKEN`. Never retried: the API's writes
+        (creating a log entry) are not idempotent."""
+        target = urljoin(BASE_URL, API_PREFIX + path)
+        res = self.authed_request(
+            lambda token: self._send(
+                "POST",
+                target,
+                kind="write",
+                retry=False,
+                json=body,
+                headers={
+                    "Accept": "application/json",
+                    "Content-Type": "application/json; charset=UTF-8",
+                    "X-CSRF-TOKEN": self._csrf_cookie("/") or token,
+                },
+            ),
+            logged_out=is_logged_out_api,
+        )
+        return check_api_result(res, what)

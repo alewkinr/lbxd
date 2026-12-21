@@ -18,7 +18,7 @@ REMOVE_URL = MOVIE_URL + "remove-from-watchlist/"
 SIDEBAR_URL = (
     "https://letterboxd.com/csi/film/seven-samurai/sidebar-user-actions/?esiAllowUser=true"
 )
-SAVE_URL = "https://letterboxd.com/s/save-diary-entry"
+SAVE_URL = "https://letterboxd.com/api/v0/production-log-entries"
 LOGIN_URL = "https://letterboxd.com/user/login.do"
 WL1 = "https://letterboxd.com/alice/watchlist/page/1/"
 WL2 = "https://letterboxd.com/alice/watchlist/page/2/"
@@ -40,7 +40,11 @@ def clock(monkeypatch):
 
 
 def json_response(name):
-    return FakeResponse(200, json_data=json.loads(load_fixture(name)))
+    return FakeResponse(
+        200,
+        json_data=json.loads(load_fixture(name)),
+        headers={"Content-Type": "application/json;charset=UTF-8"},
+    )
 
 
 def make_client(tmp_path, extra=None):

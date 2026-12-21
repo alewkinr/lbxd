@@ -21,8 +21,8 @@ from lbx.letterboxd.parsers import (
     parse_movie_page,
     parse_search_results,
     parse_sidebar_movie_id,
+    parse_sidebar_movie_lid,
     parse_watchlist_page,
-    to_half_stars,
     validate_date,
     validate_rating,
 )
@@ -381,10 +381,11 @@ class LetterboxdClient(LetterboxdSession):
                 "Diary sidebar movie id does not match the movie page",
                 {"slug": found.slug},
             )
-        # UNVERIFIED against a real account: payload field names and value formats
-        # (rating 0-10 half-stars, "true"/"false" strings) are reconstructed, not captured.
+        movie_lid = parse_sidebar_movie_lid(res.text)
+        if movie_lid is None:
+            raise UpstreamChangedError("Diary sidebar markup changed: movie LID not found")
         try:
-            self._save_diary_entry(found.slug, movie_id, watched_on, rating, liked, rewatch)
+            self._save_diary_entry(found.slug, movie_lid, watched_on, rating, liked, rewatch)
         except RequestException as exc:
             # the request may have reached Letterboxd before the connection failed: a
             # blind retry could log the film twice (exit 1, not the retryable exit 6)
@@ -406,28 +407,26 @@ class LetterboxdClient(LetterboxdSession):
     def _save_diary_entry(
         self,
         slug: str,
-        movie_id: str,
+        movie_lid: str,
         watched_on: str,
         rating: float | None,
         liked: bool,
         rewatch: bool,
     ) -> None:
-        self.post_json(
-            "/s/save-diary-entry",
-            lambda token: {
-                "filmId": movie_id,
-                "specifiedDate": _bool_str(True),
-                "viewingDateStr": watched_on,
-                "rating": to_half_stars(rating),
-                "liked": _bool_str(liked),
-                "review": "",
-                "containsSpoilers": _bool_str(False),
-                "rewatch": _bool_str(rewatch),
-                "__csrf": token,
-            },
-            f"diary entry for '{slug}'",
-            retry=False,  # a repeated save could log the movie twice
-        )
+        # The page's diary form posts to the site API, not to its HTML `action`
+        # (`/s/save-diary-entry` answers 404 now). The body mirrors the browser client's
+        # `_composeCreateLogEntryRequest`: the movie is its LID, the rating is out of 5 and
+        # left out when unrated, and a dated entry carries `diaryDetails`.
+        body: dict[str, Any] = {
+            "productionId": movie_lid,
+            "diaryDetails": {"diaryDate": watched_on, "rewatch": rewatch},
+            "tags": [],
+            "like": liked,
+        }
+        if rating:
+            body["rating"] = rating
+        # never retried: a repeated create could log the movie twice
+        self.post_api("/production-log-entries", body, f"diary entry for '{slug}'")
 
     # TMDB id -> movie
 

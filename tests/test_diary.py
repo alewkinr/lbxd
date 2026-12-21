@@ -5,7 +5,12 @@ from conftest import FakeResponse, FakeSession, load_fixture
 
 from lbx import cli
 from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient, parse_diary_page, parse_sidebar_movie_id
+from lbx.letterboxd import (
+    LetterboxdClient,
+    parse_diary_page,
+    parse_sidebar_movie_id,
+    parse_sidebar_movie_lid,
+)
 from lbx.letterboxd import client as client_module
 from lbx.output import (
     AuthError,
@@ -19,7 +24,7 @@ MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 SIDEBAR_URL = (
     "https://letterboxd.com/csi/film/seven-samurai/sidebar-user-actions/?esiAllowUser=true"
 )
-SAVE_URL = "https://letterboxd.com/s/save-diary-entry"
+SAVE_URL = "https://letterboxd.com/api/v0/production-log-entries"
 LOGIN_URL = "https://letterboxd.com/user/login.do"
 PAGE1 = "https://letterboxd.com/alice/diary/films/page/1/"
 PAGE2 = "https://letterboxd.com/alice/diary/films/page/2/"
@@ -30,8 +35,17 @@ LAST_PAGE = (
 )
 
 
-def json_response(name):
-    return FakeResponse(200, json_data=json.loads(load_fixture(name)))
+def json_response(name, status=200):
+    return FakeResponse(status, json_data=json.loads(load_fixture(name)), headers=JSON_HEADERS)
+
+
+JSON_HEADERS = {"Content-Type": "application/json;charset=UTF-8"}
+
+
+def api_error(title, status=200):
+    """A log-entry API answer carrying an Error message (how the page sees a failed save)."""
+    body = {"messages": [{"type": "Error", "code": "x", "title": title}]}
+    return FakeResponse(status, json_data=body, headers=JSON_HEADERS)
 
 
 def make_client(tmp_path, extra=None):
@@ -46,8 +60,12 @@ def make_client(tmp_path, extra=None):
     return LetterboxdClient("alice", "pw", session=session, account_dir=tmp_path), session
 
 
+def save_call(session):
+    return [c for c in session.calls if c[:2] == ("POST", SAVE_URL)][-1][2]
+
+
 def save_payload(session):
-    return [c for c in session.calls if c[:2] == ("POST", SAVE_URL)][-1][2]["data"]
+    return save_call(session)["json"]
 
 
 # --- parsing ---------------------------------------------------------------------
@@ -204,18 +222,17 @@ def test_list_requires_credentials():
 def test_add_payload_all_options(tmp_path):
     client, session = make_client(tmp_path)
     entry = client.diary_add("seven-samurai", "2024-05-12", 3.5, True, True)
+    # mirrors the page client's _composeCreateLogEntryRequest (movie LID from the sidebar)
     assert save_payload(session) == {
-        "filmId": "51716",
-        "specifiedDate": "true",
-        "viewingDateStr": "2024-05-12",
-        "rating": 7,
-        "liked": "true",
-        "review": "",
-        "containsSpoilers": "false",
-        "rewatch": "true",
-        "__csrf": session.cookies["com.xk72.webparts.csrf"],
+        "productionId": "2axi",
+        "diaryDetails": {"diaryDate": "2024-05-12", "rewatch": True},
+        "tags": [],
+        "like": True,
+        "rating": 3.5,
     }
-    assert "tag" not in save_payload(session)
+    headers = save_call(session)["headers"]
+    assert headers["X-CSRF-TOKEN"] == session.cookies["com.xk72.webparts.csrf"]
+    assert headers["Content-Type"].startswith("application/json")
     assert (entry.watched_on, entry.rating, entry.liked, entry.rewatch) == (
         "2024-05-12",
         3.5,
@@ -229,15 +246,16 @@ def test_add_defaults_date_to_today_and_no_rating(tmp_path, monkeypatch):
     client, session = make_client(tmp_path)
     entry = client.diary_add("seven-samurai")
     payload = save_payload(session)
-    assert payload["viewingDateStr"] == "2030-01-02" and payload["specifiedDate"] == "true"
-    assert payload["rating"] == 0 and payload["liked"] == "false" and payload["rewatch"] == "false"
+    assert payload["diaryDetails"] == {"diaryDate": "2030-01-02", "rewatch": False}
+    assert "rating" not in payload and payload["like"] is False
     assert entry.rating is None and entry.watched_on == "2030-01-02"
 
 
 def test_add_explicit_zero_rating_is_kept(tmp_path):
     client, session = make_client(tmp_path)
     entry = client.diary_add("seven-samurai", rating=0.0)
-    assert save_payload(session)["rating"] == 0 and entry.rating == 0.0
+    # the page client sends no rating for 0 (`ratingOutOf5 || undefined`)
+    assert "rating" not in save_payload(session) and entry.rating == 0.0
 
 
 @pytest.mark.parametrize("rating", [-0.5, 5.5, 3.3])
@@ -283,11 +301,24 @@ def test_cache_invalidation_failure_does_not_hide_a_saved_entry(tmp_path, monkey
 
 
 def test_add_rejection_exit_7(tmp_path):
-    rejected = FakeResponse(200, json_data={"result": False, "messages": ["No."], "errorCodes": []})
-    client, _ = make_client(tmp_path, {("POST", SAVE_URL): rejected})
+    client, _ = make_client(tmp_path, {("POST", SAVE_URL): api_error("No.")})
     with pytest.raises(RejectedError) as exc:
         client.diary_add("seven-samurai")
-    assert exc.value.exit_code == 7 and exc.value.details["messages"] == ["No."]
+    assert exc.value.exit_code == 7
+    assert exc.value.details["messages"][0]["title"] == "No."
+
+
+def test_add_api_400_is_rejected_with_messages(tmp_path):
+    client, _ = make_client(tmp_path, {("POST", SAVE_URL): api_error("Bad date.", status=400)})
+    with pytest.raises(RejectedError) as exc:
+        client.diary_add("seven-samurai")
+    assert exc.value.details["status_code"] == 400
+
+
+def test_add_non_json_answer_is_upstream_changed(tmp_path):
+    client, _ = make_client(tmp_path, {("POST", SAVE_URL): FakeResponse(200, "<html></html>")})
+    with pytest.raises(UpstreamChangedError):
+        client.diary_add("seven-samurai")
 
 
 SIGNED_OUT = (
@@ -348,13 +379,13 @@ def test_add_expired_on_save_retries_with_new_csrf(tmp_path):
         tmp_path,
         {
             ("POST", SAVE_URL): [
-                json_response("watchlist_not_logged_in.json"),
+                FakeResponse(401, "", headers=JSON_HEADERS),
                 json_response("save_diary_ok.json"),
             ]
         },
     )
     client.diary_add("seven-samurai")
-    posts = [c[2]["data"]["__csrf"] for c in session.calls if c[:2] == ("POST", SAVE_URL)]
+    posts = [c[2]["headers"]["X-CSRF-TOKEN"] for c in session.calls if c[:2] == ("POST", SAVE_URL)]
     assert len(posts) == 2 and posts[0] != posts[1]
 
 
@@ -373,8 +404,7 @@ def test_failed_add_leaves_export_fresh(tmp_path):
     export_dir.mkdir()
     meta = export_dir / "meta.json"
     meta.write_text(json.dumps({"downloaded_at": "2026-01-01T00:00:00Z"}))
-    rejected = FakeResponse(200, json_data={"result": False, "messages": [], "errorCodes": []})
-    client, _ = make_client(tmp_path, {("POST", SAVE_URL): rejected})
+    client, _ = make_client(tmp_path, {("POST", SAVE_URL): api_error("No.")})
     with pytest.raises(RejectedError):
         client.diary_add("seven-samurai")
     assert "stale" not in json.loads(meta.read_text())
@@ -416,7 +446,7 @@ def test_cli_add_logged(monkeypatch, tmp_path, capsys):
         True,
         False,
     )
-    assert save_payload(session)["rating"] == 9
+    assert save_payload(session)["rating"] == 4.5
 
 
 @pytest.mark.parametrize(
@@ -440,8 +470,7 @@ def test_cli_validation_exit_2(monkeypatch, tmp_path, capsys, args):
 
 
 def test_cli_rejection_exit_7(monkeypatch, tmp_path, capsys):
-    rejected = FakeResponse(200, json_data={"result": False, "messages": ["x"], "errorCodes": []})
-    client, _ = make_client(tmp_path, {("POST", SAVE_URL): rejected})
+    client, _ = make_client(tmp_path, {("POST", SAVE_URL): api_error("x")})
     _patch(monkeypatch, client)
     with pytest.raises(SystemExit) as exc:
         main(["diary", "add", "seven-samurai"])
@@ -499,3 +528,30 @@ def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, 
         main(["diary", "add", "seven-samurai"])
     assert exc.value.code == 1
     assert json.loads(capsys.readouterr().err)["error"]["details"]["outcome"] == "unknown"
+
+
+def test_sidebar_lid_is_parsed():
+    html = load_fixture("sidebar_user_actions.html")
+    assert parse_sidebar_movie_lid(html) == "2axi"
+
+
+@pytest.mark.parametrize(
+    "identifier",
+    [
+        '{"lid": "2axi", "uid": "show:1"}',
+        '{"uid": "film:51716"}',
+        '{"lid": "../x", "uid": "film:51716"}',
+        "not json",
+    ],
+)
+def test_sidebar_lid_rejects_non_film_or_bad_values(identifier):
+    html = f"<div data-rateable-identifier='{identifier}'></div>"
+    assert parse_sidebar_movie_lid(html) is None
+
+
+def test_add_without_lid_is_upstream_changed_and_never_posts(tmp_path):
+    html = load_fixture("sidebar_user_actions.html").replace("2axi", "")
+    client, session = make_client(tmp_path, {("GET", SIDEBAR_URL): FakeResponse(200, html)})
+    with pytest.raises(UpstreamChangedError):
+        client.diary_add("seven-samurai")
+    assert session.count("POST", SAVE_URL) == 0

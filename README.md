@@ -86,11 +86,11 @@ always empty):
  "watched_on": "2026-12-17", "rating": 4.5, "liked": true, "rewatch": false}
 ```
 
-Diary add has not been verified against a real account: its request payload and
-`tests/fixtures/save_diary_ok.json` are synthetic. Before relying on it, run `lbx diary add`
-once by hand on a real movie, check the entry in your diary, then delete it on
-letterboxd.com. The watchlist and diary list scrapers are likewise checked only against
-synthetic fixtures (see the live tests below).
+Diary add creates the entry through the site's JSON API (`POST /api/v0/production-log-entries`,
+the call letterboxd.com's own diary form makes) and was verified against a real account on
+2026-12-20. The unit tests still answer it with a synthetic response
+(`tests/fixtures/save_diary_ok.json`). The watchlist and diary list scrapers are checked
+against synthetic fixtures in unit tests and against the site in the live tests below.
 
 Profile (`lbx profile`; ratings are 0.5 to 5.0, `top_rated` and `recent_watches` hold at
 most 20 items, `top_directors` at most 10, and `average_rating` is `null` without ratings):
