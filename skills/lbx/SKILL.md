@@ -200,7 +200,6 @@ Use the exit code to find the correct step.
 3. If the field is there, wait for that number of seconds or longer. Then try again.
 4. If the field is not there, wait 5 minutes. Then try again one time only.
 5. If the command fails again, stop. Tell the user.
-6. If the message is about a login, try again one time only. Then stop and tell the user.
 
 ## Command list
 

@@ -1,0 +1,35 @@
+# Changelog
+
+Notable changes to `lbx`, newest first. Versions follow [semantic versioning](https://semver.org);
+before 1.0 a minor version can break the output contract
+([docs/output-contract.md](docs/output-contract.md)).
+
+## 0.1.0 (unreleased)
+
+### Breaking changes
+
+- `status` is `ok` for every successful command. `watchlist add`, `watchlist remove` and `diary add`
+  returned `added`, `removed` and `logged` before.
+
+### Added
+
+- `--page` for `watchlist list` and `diary list`; `--limit` is the page size.
+- Pacing: every Letterboxd request goes through one limiter shared by all `lbx` processes. Tune it
+  with `LBX_RATE` and `LBX_BURST`.
+- Backoff: a throttle signal starts a shared cooldown, 30 s doubling up to 10 minutes. Page reads and
+  watchlist writes retry once after it.
+- `--max-wait` and `LBX_MAX_WAIT` limit the time spent waiting out a cooldown.
+- `error.details.retry_after_seconds` on throttling errors.
+- Login gate: at most one login per account in 5 minutes.
+- List cache: `watchlist list` and `diary list` reuse a read for 15 minutes, and `lbx` writes update
+  it. A fresh export can also answer `watchlist list`. `--refresh` reads from Letterboxd.
+- An agent skill in `skills/lbx/`.
+- `docs/output-contract.md`, with tests that pin it.
+
+### Fixed
+
+- `diary add` creates entries again, through the site's log-entry API.
+
+## 0.0.1 (2026-12-18)
+
+First version: search, movie pages, watchlist, diary, data export, taste profile and TMDB candidates.
