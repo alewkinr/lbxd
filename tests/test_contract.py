@@ -58,7 +58,12 @@ def _commands(group, prefix="") -> dict[str, set[str]]:
 def test_commands_and_options():
     root = typer.main.get_command(app)
     assert _commands(root) == COMMANDS
-    assert _parameters(root) == {"--version", "--max-wait"}
+    assert _parameters(root) == {
+        "--version",
+        "--max-wait",
+        "--install-completion",
+        "--show-completion",
+    }
 
 
 def test_statuses_and_exit_codes():

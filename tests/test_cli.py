@@ -391,3 +391,22 @@ def test_cooldown_details_is_empty_when_the_pacer_state_is_unusable(monkeypatch)
     monkeypatch.setattr(lb_session, "default_pacer", broken)
     err = cli._error_for(RequestException("boom"))
     assert err.code == "blocked" and not err.details
+
+
+@pytest.mark.parametrize(
+    ("typed", "expected"),
+    [
+        ("lbx ", ["watchlist", "diary", "recommend-candidates"]),
+        ("lbx watchlist ", ["list", "add", "remove"]),
+        ("lbx diary add --", ["--date", "--rating", "--liked", "--rewatch"]),
+    ],
+)
+def test_shell_completion_offers_commands_and_options(
+    typed, expected, clean_env, monkeypatch, capsys
+):
+    monkeypatch.setattr("sys.argv", ["lbx"])  # the variable name comes from the program name
+    monkeypatch.setenv("_LBX_COMPLETE", "complete_zsh")
+    monkeypatch.setenv("_TYPER_COMPLETE_ARGS", typed)
+    code, out, err = run([], capsys)
+    assert code == 0 and err == ""
+    assert all(f'"{word}"' in out for word in expected)
