@@ -10,10 +10,9 @@ release.
 
 1. Add the workflow below as `.github/workflows/release.yml`. The cloud session that wrote it was not allowed
    to push workflow files. It has not run yet.
-2. Decide whether the GitHub repository goes public and is renamed to `lbxd`. Do it before step 3: the
-   publisher names the repository.
-3. On PyPI, add a pending trusted publisher: project `lbxd`, the repository, workflow `release.yml`,
-   environment `pypi`.
+2. Decide whether the GitHub repository goes public. The package contains the source code either way.
+3. On PyPI, add a pending trusted publisher: project `lbxd`, owner `alewkinr`, repository `lbxd`, workflow
+   `release.yml`, environment `pypi`.
 4. Release 0.1.0 (see `tag-0.1.0`), which publishes it. Then put `uv tool install lbxd` in the README and the
    release steps in `AGENTS.md`.
 5. Create the public repository `alewkinr/homebrew-tap` with a formula that installs the PyPI release. The risk

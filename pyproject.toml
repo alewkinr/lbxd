@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [project.urls]
-Repository = "https://github.com/alewkinr/lbx"
+Repository = "https://github.com/alewkinr/lbxd"
 
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
