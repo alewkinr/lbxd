@@ -33,7 +33,10 @@ This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/lbxd/S
   movie as its LID from the sidebar), not the HTML form action `/s/save-diary-entry` (404).
   Verified live on 2026-12-20; `save_diary_ok.json` is still a synthetic response.
 - Release: put the date in `CHANGELOG.md`, then push a tag `v<version>` that matches `pyproject.toml`.
-  `.github/workflows/release.yml` tests it and publishes `lbxd` to PyPI through trusted publishing.
+  `.github/workflows/release.yml` builds and tests the Homebrew formula on macOS, then publishes to PyPI
+  (trusted publishing) and pushes the formula to `alewkinr/homebrew-tap`. A manual run only tests.
+- `scripts/homebrew_formula.py` generates the formula from `uv.lock`: never edit it in the tap. When
+  `curl_cffi` is updated, its libcurl-impersonate version must match Homebrew's `curl-impersonate`.
 - Keep the MIT attribution for ported scraping logic in `LICENCE`, the README and the
   module docstrings that port it.
 
