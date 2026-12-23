@@ -1,0 +1,39 @@
+name: Release
+
+# Publishes to PyPI when a version tag is pushed. PyPI trusts this workflow (trusted publishing),
+# so there is no token to store: the publisher there names this file and the `pypi` environment.
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          python-version: "3.12"
+      - name: Tag matches the package version
+        run: test "$GITHUB_REF_NAME" = "v$(uv version --short)"
+      - run: uv run --locked pytest
+
+  publish:
+    name: publish to PyPI
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: pypi
+    permissions:
+      contents: read
+      id-token: write # only this job can ask PyPI for an upload token
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10.4.2
+      - run: uv build
+      - run: uv publish --trusted-publishing always
