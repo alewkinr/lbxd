@@ -2,7 +2,7 @@
 
 Agent-oriented, non-interactive Letterboxd CLI. Every command prints one JSON object
 (stdout on success, stderr on failure) and uses meaningful exit codes. It never prompts.
-The only plain-text outputs are `--version` and the human-readable `--help` pages.
+The only plain-text outputs are for people: `--version`, the `--help` pages and shell completion.
 
 Letterboxd has no public API, so `lbx` logs in and scrapes the site. It manages the
 watchlist and diary, downloads the account's data export, and supplies data (profile
@@ -16,6 +16,12 @@ lbx --version
 ```
 
 Python 3.12 or newer.
+
+### Shell completion
+
+`lbx --install-completion` sets up tab completion of commands and options for your current shell. It
+edits your shell configuration, for example `~/.zshrc`. To add the script yourself, print it with
+`lbx --show-completion`. Completion works for `lbx` on your `PATH`, not for `uv run lbx`.
 
 ### Agent skill
 

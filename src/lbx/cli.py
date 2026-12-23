@@ -26,9 +26,7 @@ from lbx.tmdb import TmdbClient
 DEFAULT_SEARCH_PAGE_SIZE = 10
 DEFAULT_LIST_PAGE_SIZE = 100
 
-app = typer.Typer(
-    add_completion=False, no_args_is_help=False, help="Agent-oriented Letterboxd CLI."
-)
+app = typer.Typer(no_args_is_help=False, help="Agent-oriented Letterboxd CLI.")
 
 
 def _version_callback(value: bool) -> None:
