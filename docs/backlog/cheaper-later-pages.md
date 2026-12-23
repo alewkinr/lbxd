@@ -1,6 +1,6 @@
 ---
 worth: later
-where: src/lbx/letterboxd/client.py:153
+where: src/lbxd/letterboxd/client.py:153
 added: 2026-12-23
 ---
 # read later list pages without starting from the top
@@ -11,5 +11,5 @@ pages instead of 18 (at 28 movies per site page). One call with a large `--page-
 README and the skill say so.
 
 If agents page through long lists anyway, start at the site page where the token's last item was and look
-for that item there. The token is opaque (`src/lbx/paging.py`), so its content can change without breaking
+for that item there. The token is opaque (`src/lbxd/paging.py`), so its content can change without breaking
 callers. `recommend-candidates` has the same shape: each page asks TMDB again for every seed.

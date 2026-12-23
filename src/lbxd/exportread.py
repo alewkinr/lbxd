@@ -9,10 +9,10 @@ from __future__ import annotations
 import sqlite3
 from collections.abc import Callable
 
-from lbx import export, listcache, moviecache
-from lbx.letterboxd import LetterboxdClient, movie_url
-from lbx.models import Movie
-from lbx.moviecache import MovieCache
+from lbxd import export, listcache, moviecache
+from lbxd.letterboxd import LetterboxdClient, movie_url
+from lbxd.models import Movie
+from lbxd.moviecache import MovieCache
 
 
 def watchlist_offline(

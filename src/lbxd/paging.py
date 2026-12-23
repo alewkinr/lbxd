@@ -16,7 +16,7 @@ from collections import Counter
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import dataclass
 
-from lbx.output import UsageError
+from lbxd.output import UsageError
 
 OPTION = "--page-token"
 _TOKEN_RE = re.compile(r"([1-9][0-9]{0,8})\.([0-9a-f]{6})\.([0-9a-f]{10})")

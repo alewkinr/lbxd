@@ -1,4 +1,4 @@
-"""Shared request pacing for every `lbx` process on this machine.
+"""Shared request pacing for every `lbxd` process on this machine.
 
 Cloudflare judges the IP, so one token bucket plus one cooldown lives in a JSON file under
 the cache root (`pacing.json`, guarded by `pacing.lock`). A throttle signal (403, 429, a
@@ -23,8 +23,8 @@ from email.utils import parsedate_to_datetime
 from pathlib import Path
 from typing import Any, Literal
 
-from lbx import config, filelock
-from lbx.output import BlockedError
+from lbxd import config, filelock
+from lbxd.output import BlockedError
 
 Kind = Literal["read", "write", "login"]
 

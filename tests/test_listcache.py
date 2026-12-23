@@ -5,12 +5,12 @@ import json
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, filelock, listcache
-from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient
-from lbx.listcache import ListCache
-from lbx.models import DiaryEntry, Movie
-from lbx.output import LbxError
+from lbxd import cli, filelock, listcache
+from lbxd.cli import main
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.listcache import ListCache
+from lbxd.models import DiaryEntry, Movie
+from lbxd.output import LbxdError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 ADD_URL = MOVIE_URL + "add-to-watchlist/"
@@ -198,7 +198,7 @@ def test_unwritable_cache_does_not_break_reads(tmp_path, clock):
 
 
 def test_no_account_dir_means_no_cache(tmp_path, clock, monkeypatch):
-    monkeypatch.setattr("lbx.config.account_dir", lambda _name: tmp_path / "unused")
+    monkeypatch.setattr("lbxd.config.account_dir", lambda _name: tmp_path / "unused")
     session = FakeSession(
         {
             ("POST", LOGIN_URL): json_response("login_success.json"),
@@ -280,7 +280,7 @@ def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock, fail
     client, session = make_client(tmp_path, {("POST", SAVE_URL): answer})
     client.watchlist_read(10)
     client.diary_read(None, 10)
-    with pytest.raises(LbxError) as exc:
+    with pytest.raises(LbxdError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.code == "unknown_outcome"
     assert sends(session, lambda: client.diary_read(None, 10))
@@ -304,7 +304,7 @@ def test_lock_failure_is_also_swallowed(tmp_path, clock, monkeypatch):
     client, _ = make_client(tmp_path)
 
     def boom(*_args, **_kwargs):
-        raise LbxError("Timed out waiting for a lock file")
+        raise LbxdError("Timed out waiting for a lock file")
 
     monkeypatch.setattr(ListCache, "remove", boom)
     assert client.watchlist_remove("seven-samurai").slug == "seven-samurai"
@@ -412,7 +412,7 @@ def test_concurrent_writers_in_real_processes_lose_no_update(tmp_path):
         """
         import sys
         from pathlib import Path
-        from lbx.listcache import ListCache
+        from lbxd.listcache import ListCache
 
         cache = ListCache(Path(sys.argv[1]), "watchlist")
         for i in range(15):
@@ -516,7 +516,7 @@ def test_write_through_drops_when_another_write_intervened(tmp_path):
 
 
 def test_future_dated_export_is_never_authoritative(tmp_path, monkeypatch):
-    from lbx import exportread
+    from lbxd import exportread
 
     class Found:
         resolved = True

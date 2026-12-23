@@ -1,5 +1,5 @@
 """Pins the output contract of README.md. A failure here means a change that
-callers can see: update the document, CHANGELOG.md and skills/lbx/SKILL.md along with the test.
+callers can see: update the document, CHANGELOG.md and skills/lbxd/SKILL.md along with the test.
 The fields of `profile` and `recommend-candidates` are pinned in test_profile.py, those of
 `export` in test_export.py."""
 
@@ -8,9 +8,9 @@ from pathlib import Path
 
 import typer
 
-from lbx.cli import app
-from lbx.models import DiaryEntry, Movie
-from lbx.output import LbxError, Status
+from lbxd.cli import app
+from lbxd.models import DiaryEntry, Movie
+from lbxd.output import LbxdError, Status
 
 DOCUMENT = (Path(__file__).parents[1] / "README.md").read_text()
 
@@ -75,7 +75,7 @@ def test_list_commands_say_that_a_large_read_takes_longer():
 
 def test_statuses_and_exit_codes():
     assert {s.value for s in Status} == {"ok", "error"}
-    errors = [LbxError, *LbxError.__subclasses__()]
+    errors = [LbxdError, *LbxdError.__subclasses__()]
     assert {e.code: e.exit_code for e in errors} == EXIT_CODES
 
 
@@ -92,7 +92,7 @@ def test_the_document_names_every_command_option_and_error():
     rows = {
         match.group(1): row
         for row in DOCUMENT.splitlines()
-        if (match := re.match(r"\| `lbx ([a-z-]+(?: (?:list|add|remove))?)[ `]", row))
+        if (match := re.match(r"\| `lbxd ([a-z-]+(?: (?:list|add|remove))?)[ `]", row))
     }
     for name, parameters in COMMANDS.items():
         for option in parameters:

@@ -10,10 +10,10 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any, Protocol
 
-from lbx import config
-from lbx.letterboxd import movie_url, short_id_from_uri, short_url
-from lbx.models import Movie
-from lbx.output import NotFoundError
+from lbxd import config
+from lbxd.letterboxd import movie_url, short_id_from_uri, short_url
+from lbxd.models import Movie
+from lbxd.output import NotFoundError
 
 MISS_TTL = 30 * 24 * 3600.0  # seconds a negative result is trusted
 _CHUNK = 500  # slugs per IN (...) query, well under SQLite's variable limit

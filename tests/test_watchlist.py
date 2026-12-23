@@ -7,16 +7,16 @@ from datetime import UTC, datetime, timedelta
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, export, listcache, moviecache
-from lbx.cli import main
-from lbx.export import mark_stale
-from lbx.exportread import watchlist_offline
-from lbx.letterboxd import LetterboxdClient, parse_watchlist_page
-from lbx.letterboxd.pacing import Budget
-from lbx.listcache import ListCache
-from lbx.models import Movie
-from lbx.moviecache import MovieCache
-from lbx.output import AuthError, NotFoundError, RejectedError, UpstreamChangedError
+from lbxd import cli, export, listcache, moviecache
+from lbxd.cli import main
+from lbxd.export import mark_stale
+from lbxd.exportread import watchlist_offline
+from lbxd.letterboxd import LetterboxdClient, parse_watchlist_page
+from lbxd.letterboxd.pacing import Budget
+from lbxd.listcache import ListCache
+from lbxd.models import Movie
+from lbxd.moviecache import MovieCache
+from lbxd.output import AuthError, NotFoundError, RejectedError, UpstreamChangedError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 ADD_URL = MOVIE_URL + "add-to-watchlist/"

@@ -103,7 +103,7 @@ def no_wait_pacer(directory: Path, **kwargs: Any):
     """A real Pacer over a throwaway state directory, with fake time (never sleeps).
 
     `directory` is only used to place the state next to it; each call gets its own."""
-    from lbx.letterboxd.pacing import Pacer
+    from lbxd.letterboxd.pacing import Pacer
 
     clock = FakeClock()
     state_dir = directory.parent / f"{directory.name}-pacing-{next(_PACER_DIRS)}"
@@ -120,10 +120,10 @@ def _offline_pacing(request, tmp_path, monkeypatch):
     explicit pacer get a no-wait one. Live tests keep the real pacer."""
     if request.node.get_closest_marker("live"):
         return
-    from lbx.letterboxd import session
+    from lbxd.letterboxd import session
 
     monkeypatch.setattr(session, "default_pacer", lambda: no_wait_pacer(tmp_path))
-    from lbx import moviecache
+    from lbxd import moviecache
 
     monkeypatch.setattr(moviecache, "movies_db_path", lambda: tmp_path / "shared-movies.sqlite")
 
@@ -157,8 +157,8 @@ def live_account_dir(tmp_path_factory):
 
 @pytest.fixture(scope="session")
 def public_client(live_pacing_dir):
-    from lbx.letterboxd import LetterboxdClient
-    from lbx.letterboxd.pacing import Pacer
+    from lbxd.letterboxd import LetterboxdClient
+    from lbxd.letterboxd.pacing import Pacer
 
     return LetterboxdClient(pacer=Pacer(live_pacing_dir))
 
@@ -166,15 +166,15 @@ def public_client(live_pacing_dir):
 @pytest.fixture(scope="session")
 def authed_client(live_pacing_dir, live_account_dir):
     """One client (so one login) for the whole run, sharing the pacer and cookie cache."""
-    from lbx import config
-    from lbx.letterboxd import LetterboxdClient
-    from lbx.letterboxd.pacing import Pacer
-    from lbx.output import AuthError
+    from lbxd import config
+    from lbxd.letterboxd import LetterboxdClient
+    from lbxd.letterboxd.pacing import Pacer
+    from lbxd.output import AuthError
 
     try:
         user, password = config.get_credentials()  # exactly what the CLI would send
     except AuthError:
-        pytest.skip("LBX_USERNAME / LBX_PASSWORD not set")
+        pytest.skip("LBXD_USERNAME / LBXD_PASSWORD not set")
     return LetterboxdClient(
         user, password, account_dir=live_account_dir, pacer=Pacer(live_pacing_dir)
     )

@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes to `lbx`, newest first. Versions follow [semantic versioning](https://semver.org);
+Notable changes to `lbxd`, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version can break the output contract
 ([README.md](README.md#stability)).
 
@@ -8,6 +8,9 @@ before 1.0 a minor version can break the output contract
 
 ### Breaking changes
 
+- The program is now `lbxd`; it was `lbx`. The package, the command, the skill and the cache directory
+  have the new name, and the `LBX_` variables start with `LBXD_`. Saved data under the old name is not
+  used: the first run logs in again.
 - `status` is `ok` for every successful command. `watchlist add`, `watchlist remove` and `diary add`
   returned `added`, `removed` and `logged` before.
 - `--page-size` replaces `--limit` on `search`, `watchlist list`, `diary list` and
@@ -19,16 +22,16 @@ before 1.0 a minor version can break the output contract
 ### Added
 
 - `--page-token` on the same four commands gets the next page, after Google's AIP-158.
-- Pacing: every Letterboxd request goes through one limiter shared by all `lbx` processes. Tune it
-  with `LBX_RATE` and `LBX_BURST`.
+- Pacing: every Letterboxd request goes through one limiter shared by all `lbxd` processes. Tune it
+  with `LBXD_RATE` and `LBXD_BURST`.
 - Backoff: a throttle signal starts a shared cooldown, 30 s doubling up to 10 minutes. Page reads and
   watchlist writes retry once after it.
-- `--max-wait` and `LBX_MAX_WAIT` limit the time spent waiting out a cooldown.
+- `--max-wait` and `LBXD_MAX_WAIT` limit the time spent waiting out a cooldown.
 - `error.details.retry_after_seconds` on throttling errors.
 - Login gate: at most one login per account in 5 minutes.
-- List cache: `watchlist list` and `diary list` reuse a read for 15 minutes, and `lbx` writes update
+- List cache: `watchlist list` and `diary list` reuse a read for 15 minutes, and `lbxd` writes update
   it. A fresh export can also answer `watchlist list`. `--refresh` reads from Letterboxd.
-- An agent skill in `skills/lbx/`.
+- An agent skill in `skills/lbxd/`.
 - `--help`, the README and the skill say how long a large list read takes.
 - Shell completion of commands and options: `--install-completion` and `--show-completion`.
 - The README documents every output field, error and stability rule, and tests pin them.

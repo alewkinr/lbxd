@@ -8,10 +8,10 @@ from pathlib import Path
 import pytest
 from conftest import FIXTURES, FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, export, filelock
-from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient
-from lbx.output import AuthError, BlockedError, LbxError, UpstreamChangedError
+from lbxd import cli, export, filelock
+from lbxd.cli import main
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.output import AuthError, BlockedError, LbxdError, UpstreamChangedError
 
 ZIP_BYTES = (FIXTURES / "export_sample.zip").read_bytes()
 LOGIN_URL = "https://letterboxd.com/user/login.do"
@@ -482,7 +482,7 @@ def test_non_finite_ratings_are_not_ratings(tmp_path):
 def test_locking_is_never_silently_skipped(tmp_path, monkeypatch):
     monkeypatch.setattr(filelock, "fcntl", None)
     monkeypatch.setattr(filelock, "msvcrt", None)
-    with pytest.raises(LbxError), export._locked(tmp_path, exclusive=True):
+    with pytest.raises(LbxdError), export._locked(tmp_path, exclusive=True):
         pytest.fail("lock should not be granted")
 
 

@@ -7,11 +7,11 @@ import typer
 from conftest import FakeResponse, FakeSession, load_fixture
 from curl_cffi.requests.exceptions import RequestException
 
-from lbx import cli, config
-from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient
-from lbx.moviecache import MovieCache
-from lbx.tmdb import TmdbClient
+from lbxd import cli, config
+from lbxd.cli import main
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.moviecache import MovieCache
+from lbxd.tmdb import TmdbClient
 
 ENV_VARS = (config.USERNAME_VAR, config.PASSWORD_VAR, config.TMDB_KEY_VAR)
 
@@ -91,7 +91,8 @@ def test_login_failure_exit_3_through_a_command(clean_env, monkeypatch, capsys):
     error = json.loads(err)["error"]
     assert error["code"] == "auth"
     assert error["message"] == (
-        "Letterboxd login failed: Invalid username or password. Check LBX_USERNAME and LBX_PASSWORD"
+        "Letterboxd login failed: Invalid username or password. "
+        "Check LBXD_USERNAME and LBXD_PASSWORD"
     )
 
 
@@ -146,7 +147,7 @@ def test_unexpected_exception_is_exit_1_json_on_stderr(capsys):
 
 
 def test_debug_env_prints_traceback_before_json(capsys, monkeypatch):
-    monkeypatch.setenv("LBX_DEBUG", "1")
+    monkeypatch.setenv("LBXD_DEBUG", "1")
 
     def boom():
         raise ValueError("bug")
@@ -157,7 +158,7 @@ def test_debug_env_prints_traceback_before_json(capsys, monkeypatch):
 
 
 def test_debug_traceback_never_prints_exception_messages(capsys, monkeypatch):
-    monkeypatch.setenv("LBX_DEBUG", "1")
+    monkeypatch.setenv("LBXD_DEBUG", "1")
 
     key = "sk-" + "secret-123"  # built at runtime: source lines are part of a traceback
 
@@ -174,7 +175,7 @@ def test_debug_traceback_never_prints_exception_messages(capsys, monkeypatch):
 
 @pytest.mark.parametrize("value", ["0", "false", "", "no"])
 def test_debug_env_falsy_values_do_not_print_traceback(capsys, monkeypatch, value):
-    monkeypatch.setenv("LBX_DEBUG", value)
+    monkeypatch.setenv("LBXD_DEBUG", value)
 
     def boom():
         raise ValueError("secret-key")
@@ -248,7 +249,7 @@ def paced(monkeypatch, tmp_path):
     """The real make_client over a FakeSession and a seedable no-wait pacer."""
     from conftest import no_wait_pacer
 
-    from lbx.letterboxd import session as lb_session
+    from lbxd.letterboxd import session as lb_session
 
     fake = FakeSession(
         {("GET", MOVIE_URL): FakeResponse(200, load_fixture("movie_seven_samurai.html"))}
@@ -281,7 +282,7 @@ def test_max_wait_zero_still_succeeds_when_tokens_are_available(paced, capsys):
 def test_max_wait_from_environment(paced, monkeypatch, capsys):
     _, pacer = paced
     pacer.report(True)
-    monkeypatch.setenv("LBX_MAX_WAIT", "0")
+    monkeypatch.setenv("LBXD_MAX_WAIT", "0")
     code, _, err = run(["movie", "seven-samurai"], capsys)
     assert code == 6 and json.loads(err)["error"]["details"]["retry_after_seconds"] == 31
 
@@ -299,7 +300,7 @@ def test_cooldown_within_the_budget_is_waited_out(paced, capsys):
 def test_a_long_run_of_paced_requests_does_not_exhaust_the_budget(tmp_path):
     from conftest import no_wait_pacer
 
-    from lbx.letterboxd.pacing import Budget
+    from lbxd.letterboxd.pacing import Budget
 
     fake = FakeSession(
         {("GET", MOVIE_URL): FakeResponse(200, load_fixture("movie_seven_samurai.html"))}
@@ -324,11 +325,11 @@ def test_invalid_max_wait_option_exits_2(value, paced, capsys):
 
 @pytest.mark.parametrize(
     ("name", "value"),
-    [("LBX_MAX_WAIT", "soon"), ("LBX_RATE", "0"), ("LBX_RATE", "fast"), ("LBX_BURST", "99")],
+    [("LBXD_MAX_WAIT", "soon"), ("LBXD_RATE", "0"), ("LBXD_RATE", "fast"), ("LBXD_BURST", "99")],
 )
 def test_invalid_settings_exit_2(name, value, tmp_path, monkeypatch, capsys):
-    from lbx.letterboxd import pacing
-    from lbx.letterboxd import session as lb_session
+    from lbxd.letterboxd import pacing
+    from lbxd.letterboxd import session as lb_session
 
     monkeypatch.setattr(lb_session, "new_session", lambda: FakeSession())
     monkeypatch.setattr(lb_session, "default_pacer", lambda: pacing.Pacer(tmp_path / "pacing"))
@@ -377,13 +378,13 @@ def test_shared_budget_falls_back_to_the_environment_when_the_callback_did_not_r
     monkeypatch,
 ):
     monkeypatch.setattr(cli, "_budget", None)
-    monkeypatch.setenv("LBX_MAX_WAIT", "42")
+    monkeypatch.setenv("LBXD_MAX_WAIT", "42")
     assert cli._shared_budget().seconds == 42
     assert cli._shared_budget() is cli._shared_budget()  # one budget per invocation
 
 
 def test_cooldown_details_is_empty_when_the_pacer_state_is_unusable(monkeypatch):
-    from lbx.letterboxd import session as lb_session
+    from lbxd.letterboxd import session as lb_session
 
     def broken():
         raise OSError("read-only")
@@ -396,16 +397,16 @@ def test_cooldown_details_is_empty_when_the_pacer_state_is_unusable(monkeypatch)
 @pytest.mark.parametrize(
     ("typed", "expected"),
     [
-        ("lbx ", ["watchlist", "diary", "recommend-candidates"]),
-        ("lbx watchlist ", ["list", "add", "remove"]),
-        ("lbx diary add --", ["--date", "--rating", "--liked", "--rewatch"]),
+        ("lbxd ", ["watchlist", "diary", "recommend-candidates"]),
+        ("lbxd watchlist ", ["list", "add", "remove"]),
+        ("lbxd diary add --", ["--date", "--rating", "--liked", "--rewatch"]),
     ],
 )
 def test_shell_completion_offers_commands_and_options(
     typed, expected, clean_env, monkeypatch, capsys
 ):
-    monkeypatch.setattr("sys.argv", ["lbx"])  # the variable name comes from the program name
-    monkeypatch.setenv("_LBX_COMPLETE", "complete_zsh")
+    monkeypatch.setattr("sys.argv", ["lbxd"])  # the variable name comes from the program name
+    monkeypatch.setenv("_LBXD_COMPLETE", "complete_zsh")
     monkeypatch.setenv("_TYPER_COMPLETE_ARGS", typed)
     code, out, err = run([], capsys)
     assert code == 0 and err == ""

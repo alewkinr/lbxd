@@ -11,10 +11,10 @@ from curl_cffi.requests.exceptions import DNSError, Timeout
 from test_diary import SAVE_URL
 from test_diary import make_client as diary_client
 
-from lbx.letterboxd import LOGIN_URL, LetterboxdClient
-from lbx.letterboxd.pacing import Budget
-from lbx.letterboxd.session import MAX_REDIRECTS
-from lbx.output import BlockedError, UpstreamChangedError
+from lbxd.letterboxd import LOGIN_URL, LetterboxdClient
+from lbxd.letterboxd.pacing import Budget
+from lbxd.letterboxd.session import MAX_REDIRECTS
+from lbxd.output import BlockedError, UpstreamChangedError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 ADD_URL = "https://letterboxd.com/film/seven-samurai/add-to-watchlist/"
@@ -490,7 +490,7 @@ def test_a_pacer_failure_after_a_timeout_does_not_mask_the_network_error(tmp_pat
 
 
 def test_a_lock_timeout_after_a_success_does_not_fail_the_request(tmp_path):
-    from lbx.output import LbxError
+    from lbxd.output import LbxdError
 
     ok = FakeResponse(200, "ok")
     client, _, pacer = client_for(tmp_path, {("GET", MOVIE_URL): ok})
@@ -498,7 +498,7 @@ def test_a_lock_timeout_after_a_success_does_not_fail_the_request(tmp_path):
 
     def failing(signal, retry_after=None):
         if not signal:
-            raise LbxError("Timed out waiting for a lock file")
+            raise LbxdError("Timed out waiting for a lock file")
         real(signal, retry_after)
 
     pacer.report = failing
@@ -532,8 +532,8 @@ def test_rotated_cookies_do_not_overwrite_a_fresher_session_file(tmp_path):
 
 
 def test_a_timed_out_watchlist_write_with_a_refused_retry_still_invalidates_caches(tmp_path):
-    from lbx import listcache
-    from lbx.listcache import ListCache
+    from lbxd import listcache
+    from lbxd.listcache import ListCache
 
     cached_session(tmp_path)
 

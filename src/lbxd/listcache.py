@@ -1,10 +1,10 @@
 """Per-account cache of the parsed watchlist and diary (`lists/<name>.json`).
 
-Reads are served from it for `TTL` seconds. Writes made through lbx update it, so it stays
+Reads are served from it for `TTL` seconds. Writes made through lbxd update it, so it stays
 right after `watchlist add/remove` and `diary add`. Every write also bumps a `generation`;
 a live fetch that started before the bump is not stored (it may predate the write).
 All access is read-modify-write under a file lock, with an atomic replace. A missing or
-corrupt file is a miss; callers treat any `OSError`/`LbxError` as "no cache".
+corrupt file is a miss; callers treat any `OSError`/`LbxdError` as "no cache".
 """
 
 from __future__ import annotations
@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 from typing import Any
 
-from lbx import filelock
+from lbxd import filelock
 
 TTL = 15 * 60  # seconds
 VERSION = 1

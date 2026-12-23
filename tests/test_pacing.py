@@ -11,10 +11,10 @@ from email.utils import format_datetime
 
 import pytest
 
-from lbx import config, filelock
-from lbx.letterboxd import pacing
-from lbx.letterboxd.pacing import Budget, Pacer, parse_retry_after
-from lbx.output import BlockedError, UsageError
+from lbxd import config, filelock
+from lbxd.letterboxd import pacing
+from lbxd.letterboxd.pacing import Budget, Pacer, parse_retry_after
+from lbxd.output import BlockedError, UsageError
 
 START = 1_766_000_000.0
 
@@ -410,7 +410,7 @@ def test_two_real_processes_never_exceed_the_burst(tmp_path):
         """
         import sys
         from pathlib import Path
-        from lbx.letterboxd.pacing import Budget, Pacer
+        from lbxd.letterboxd.pacing import Budget, Pacer
 
         class Stop(Exception):
             pass
@@ -459,7 +459,7 @@ def test_a_cooldown_written_by_one_process_is_read_by_another(tmp_path):
         """
         import sys
         from pathlib import Path
-        from lbx.letterboxd.pacing import Pacer
+        from lbxd.letterboxd.pacing import Pacer
 
         Pacer(Path(sys.argv[1]), rate=1.0, burst=4).report(True)
         """
@@ -468,8 +468,8 @@ def test_a_cooldown_written_by_one_process_is_read_by_another(tmp_path):
         """
         import sys
         from pathlib import Path
-        from lbx.letterboxd.pacing import Budget, Pacer
-        from lbx.output import BlockedError
+        from lbxd.letterboxd.pacing import Budget, Pacer
+        from lbxd.output import BlockedError
 
         pacer = Pacer(Path(sys.argv[1]), rate=1.0, burst=4)
         try:
@@ -489,8 +489,8 @@ def test_two_real_processes_log_in_once(tmp_path):
         """
         import sys
         from pathlib import Path
-        from lbx.letterboxd.pacing import Budget, Pacer
-        from lbx.output import BlockedError
+        from lbxd.letterboxd.pacing import Budget, Pacer
+        from lbxd.output import BlockedError
 
         pacer = Pacer(Path(sys.argv[1]), rate=1.0, burst=4)
         try:
@@ -554,7 +554,7 @@ def test_budget_tracks_what_is_left():
 
 @pytest.fixture
 def no_settings(monkeypatch):
-    for var in ("LBX_RATE", "LBX_BURST", "LBX_MAX_WAIT"):
+    for var in ("LBXD_RATE", "LBXD_BURST", "LBXD_MAX_WAIT"):
         monkeypatch.delenv(var, raising=False)
 
 
@@ -563,25 +563,25 @@ def test_settings_defaults(no_settings):
 
 
 def test_settings_from_environment(no_settings, monkeypatch):
-    monkeypatch.setenv("LBX_RATE", "2.5")
-    monkeypatch.setenv("LBX_BURST", "10")
-    monkeypatch.setenv("LBX_MAX_WAIT", "0")
+    monkeypatch.setenv("LBXD_RATE", "2.5")
+    monkeypatch.setenv("LBXD_BURST", "10")
+    monkeypatch.setenv("LBXD_MAX_WAIT", "0")
     assert (config.pacing_rate(), config.pacing_burst(), config.max_wait()) == (2.5, 10, 0.0)
 
 
 @pytest.mark.parametrize(
     ("var", "value", "reader"),
     [
-        ("LBX_RATE", "0.05", config.pacing_rate),
-        ("LBX_RATE", "6", config.pacing_rate),
-        ("LBX_RATE", "fast", config.pacing_rate),
-        ("LBX_RATE", "nan", config.pacing_rate),
-        ("LBX_BURST", "0", config.pacing_burst),
-        ("LBX_BURST", "21", config.pacing_burst),
-        ("LBX_BURST", "2.5", config.pacing_burst),
-        ("LBX_MAX_WAIT", "-1", config.max_wait),
-        ("LBX_MAX_WAIT", "3601", config.max_wait),
-        ("LBX_MAX_WAIT", "inf", config.max_wait),
+        ("LBXD_RATE", "0.05", config.pacing_rate),
+        ("LBXD_RATE", "6", config.pacing_rate),
+        ("LBXD_RATE", "fast", config.pacing_rate),
+        ("LBXD_RATE", "nan", config.pacing_rate),
+        ("LBXD_BURST", "0", config.pacing_burst),
+        ("LBXD_BURST", "21", config.pacing_burst),
+        ("LBXD_BURST", "2.5", config.pacing_burst),
+        ("LBXD_MAX_WAIT", "-1", config.max_wait),
+        ("LBXD_MAX_WAIT", "3601", config.max_wait),
+        ("LBXD_MAX_WAIT", "inf", config.max_wait),
     ],
 )
 def test_invalid_settings_are_usage_errors(no_settings, monkeypatch, var, value, reader):

@@ -6,8 +6,8 @@ from typing import Any
 
 from curl_cffi import requests
 
-from lbx import config
-from lbx.output import AuthError, BlockedError, LbxError, NotFoundError, UpstreamChangedError
+from lbxd import config
+from lbxd.output import AuthError, BlockedError, LbxdError, NotFoundError, UpstreamChangedError
 
 API_URL = "https://api.themoviedb.org/3"
 
@@ -44,7 +44,7 @@ class TmdbClient:
                 f"TMDB blocked or rate-limited the request (HTTP {code})", {"status_code": code}
             )
         if code >= 400:
-            raise LbxError(f"TMDB returned HTTP {code} for {path}", {"status_code": code})
+            raise LbxdError(f"TMDB returned HTTP {code} for {path}", {"status_code": code})
         try:
             body = res.json()
         except Exception as exc:

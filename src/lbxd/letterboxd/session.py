@@ -20,13 +20,13 @@ from curl_cffi import requests
 from curl_cffi.requests.exceptions import RequestException, Timeout
 from lxml import html as lxml_html
 
-from lbx import config, filelock
-from lbx.letterboxd.pacing import Budget, Kind, Pacer, parse_retry_after
-from lbx.letterboxd.urls import BASE_URL, LOGIN_URL
-from lbx.output import (
+from lbxd import config, filelock
+from lbxd.letterboxd.pacing import Budget, Kind, Pacer, parse_retry_after
+from lbxd.letterboxd.urls import BASE_URL, LOGIN_URL
+from lbxd.output import (
     AuthError,
     BlockedError,
-    LbxError,
+    LbxdError,
     NotFoundError,
     RejectedError,
     UnknownOutcomeError,
@@ -44,7 +44,7 @@ HEADERS = {
     "Accept-Encoding": "gzip, deflate, br, zstd",
 }
 # A cache or pacer file that cannot be read or written is never fatal after a request succeeded.
-BEST_EFFORT = (OSError, LbxError)
+BEST_EFFORT = (OSError, LbxdError)
 REDIRECTS = (301, 302, 303, 307, 308)
 MAX_REDIRECTS = 10
 _LOGIN_PATHS = ("/user/login", "/sign-in")
@@ -63,7 +63,7 @@ def _is_login_path(path: str) -> bool:
 
 
 def default_pacer() -> Pacer:
-    """The pacer shared by every `lbx` process on this machine (patched in tests)."""
+    """The pacer shared by every `lbxd` process on this machine (patched in tests)."""
     return Pacer(config.cache_dir())
 
 
@@ -75,7 +75,7 @@ def cooldown_details() -> dict[str, int]:
             return {}
         # the bucket refills only after the cooldown: the earliest request waits for both
         left = pacer.retry_after("read")
-    except (OSError, LbxError):  # a local state problem must not hide the real error
+    except (OSError, LbxdError):  # a local state problem must not hide the real error
         return {}
     return {"retry_after_seconds": max(1, math.ceil(left))}
 
@@ -89,7 +89,7 @@ def new_session() -> Any:
 
 
 def classify_status(res: Any, *, what: str = "request") -> None:
-    """Raise the matching LbxError for an HTTP error status (404 -> 4, 403/429 -> 6)."""
+    """Raise the matching LbxdError for an HTTP error status (404 -> 4, 403/429 -> 6)."""
     code = res.status_code
     if code == 404:
         raise NotFoundError(f"Letterboxd returned 404 for {what}", {"status_code": code})
@@ -98,7 +98,7 @@ def classify_status(res: Any, *, what: str = "request") -> None:
             f"Letterboxd blocked or rate-limited the {what} (HTTP {code})", {"status_code": code}
         )
     if code >= 400:
-        raise LbxError(f"Letterboxd returned HTTP {code} for {what}", {"status_code": code})
+        raise LbxdError(f"Letterboxd returned HTTP {code} for {what}", {"status_code": code})
 
 
 def redirect_location(res: Any) -> str | None:
@@ -719,7 +719,7 @@ class LetterboxdSession:
             raise UpstreamChangedError("Missing 'result' in login response")
         if body["result"] != "success":
             reason = _with_reason("Letterboxd login failed", body.get("messages")).rstrip(".")
-            raise AuthError(f"{reason}. Check LBX_USERNAME and LBX_PASSWORD")
+            raise AuthError(f"{reason}. Check LBXD_USERNAME and LBXD_PASSWORD")
         self._authed = True
         path = self.session_path
         if path is not None:

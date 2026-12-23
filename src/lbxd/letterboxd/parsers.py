@@ -10,9 +10,9 @@ from typing import Any
 
 from lxml import html as lxml_html
 
-from lbx.letterboxd.urls import FILM_PATH_RE, movie_url
-from lbx.models import DiaryEntry, Movie
-from lbx.output import UpstreamChangedError, UsageError
+from lbxd.letterboxd.urls import FILM_PATH_RE, movie_url
+from lbxd.models import DiaryEntry, Movie
+from lbxd.output import UpstreamChangedError, UsageError
 
 HALF_STARS_PER_STAR = 2  # Letterboxd stores ratings as 0-10 half stars
 MAX_RATING = 5.0

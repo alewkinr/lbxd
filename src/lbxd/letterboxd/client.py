@@ -14,9 +14,9 @@ from urllib.parse import quote, urljoin, urlparse
 
 from curl_cffi.requests.exceptions import RequestException
 
-from lbx import export, listcache
-from lbx.export import ExportStatus
-from lbx.letterboxd.parsers import (
+from lbxd import export, listcache
+from lbxd.export import ExportStatus
+from lbxd.letterboxd.parsers import (
     parse_diary_page,
     parse_movie_page,
     parse_search_results,
@@ -26,7 +26,7 @@ from lbx.letterboxd.parsers import (
     validate_date,
     validate_rating,
 )
-from lbx.letterboxd.session import (
+from lbxd.letterboxd.session import (
     REDIRECTS,
     SEARCH_IMPERSONATE,
     LetterboxdSession,
@@ -39,13 +39,13 @@ from lbx.letterboxd.session import (
     reject_challenge,
     sidebar_logged_out,
 )
-from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
-from lbx.listcache import ListCache
-from lbx.models import DiaryEntry, Movie
-from lbx.output import (
+from lbxd.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
+from lbxd.listcache import ListCache
+from lbxd.models import DiaryEntry, Movie
+from lbxd.output import (
     AuthError,
     BlockedError,
-    LbxError,
+    LbxdError,
     NotFoundError,
     RejectedError,
     UnknownOutcomeError,
@@ -72,7 +72,7 @@ def _redirect_slug(res: Any) -> str | None:
 
 
 # A cache that cannot be read or written is never fatal: reads go live, writes already happened.
-BEST_EFFORT = (OSError, LbxError)
+BEST_EFFORT = (OSError, LbxdError)
 
 
 class LetterboxdClient(LetterboxdSession):
@@ -214,7 +214,7 @@ class LetterboxdClient(LetterboxdSession):
     ) -> list[Movie]:
         """Up to `limit + 1` watchlist movies (the extra one tells the list was cut).
 
-        `offline(newest)` may serve the list without requests (see `lbx.exportread`)."""
+        `offline(newest)` may serve the list without requests (see `lbxd.exportread`)."""
         if not self.username:
             raise AuthError("Credentials are required to read the watchlist")
         return self._read_list(
@@ -266,7 +266,7 @@ class LetterboxdClient(LetterboxdSession):
                 lambda token: {"__csrf": token},
                 f"{action.replace('-', ' ')} for '{found.slug}'",
             )
-        except (RequestException, LbxError, OSError) as exc:
+        except (RequestException, LbxdError, OSError) as exc:
             # a write that left this process may have been applied (timeout, 5xx, malformed
             # answer, a refused retry): only an explicit rejection proves it was not
             if self.write_sent and not isinstance(exc, RejectedError | AuthError | NotFoundError):
@@ -397,7 +397,7 @@ class LetterboxdClient(LetterboxdSession):
                 reason, details = "The connection failed", {"error": type(exc).__name__}
             raise UnknownOutcomeError(
                 f"{reason}, so the diary entry for '{found.slug}' may or may not be saved. "
-                "Read the fresh diary with `lbx diary list --refresh`, and add the entry again "
+                "Read the fresh diary with `lbxd diary list --refresh`, and add the entry again "
                 "only if it is missing",
                 {"slug": found.slug, **details},
             ) from exc
