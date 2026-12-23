@@ -17,6 +17,17 @@ lbx --version
 
 Python 3.12 or newer.
 
+### Agent skill
+
+`skills/lbx/` is a skill that teaches an agent to drive `lbx` from any project. For Claude Code,
+link it into your skills directory from this checkout:
+
+```bash
+ln -s "$PWD/skills/lbx" ~/.claude/skills/lbx
+```
+
+Update the skill when commands, output fields or exit codes change.
+
 ## Environment variables
 
 | Variable | Needed by |
