@@ -370,6 +370,28 @@ SAMPLE_SLUGS = {
 }
 
 
+# The exact output fields (docs/output-contract.md).
+PROFILE_FIELDS = {
+    "status",
+    "counts",
+    "rating_distribution",
+    "average_rating",
+    "top_rated",
+    "recent_watches",
+    "top_directors",
+}
+CANDIDATE_FIELDS = {
+    "movie",
+    "tmdb_id",
+    "overview",
+    "genres",
+    "vote_average",
+    "because_of",
+    "letterboxd_match",
+    "on_watchlist",
+}
+
+
 class CliCache(FakeMovies):
     def __init__(self):
         super().__init__(SAMPLE_SLUGS.values(), [mv("sanjuro", 12345), SAMPLE_SLUGS["2bdk"]])
@@ -406,6 +428,17 @@ def test_cli_profile_downloads_export_when_missing(wired, capsys):
     main(["profile"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
+    assert set(out) == PROFILE_FIELDS
+    assert set(out["counts"]) == {"watched", "rated", "diary_entries", "rewatches", "watchlist"}
+    assert set(out["top_rated"][0]) == {"slug", "title", "year", "rating"}
+    assert set(out["recent_watches"][0]) == {
+        "slug",
+        "title",
+        "year",
+        "watched_on",
+        "rating",
+        "rewatch",
+    }
     assert out["counts"]["watched"] == 3
     assert out["top_directors"][0] == {"director": "Akira Kurosawa", "movies": 2}
     assert session.count("GET", EXPORT_URL) == 1 and cache.closed
@@ -430,6 +463,7 @@ def test_cli_recommend_candidates(wired, monkeypatch, capsys):
     main(["recommend-candidates", "--limit", "5"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
+    assert set(out["candidates"][0]) == CANDIDATE_FIELDS
     assert [c["tmdb_id"] for c in out["candidates"]] == [12345]
     assert out["candidates"][0]["movie"]["slug"] == "sanjuro"
     assert out["candidates"][0]["because_of"] == ["seven-samurai"]

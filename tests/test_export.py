@@ -349,6 +349,8 @@ def test_cli_export_prints_only_final_json(monkeypatch, tmp_path, capsys):
     main(["export"])
     captured = capsys.readouterr()
     out = json.loads(captured.out)  # the whole of stdout is a single JSON document
+    # the exact output fields (docs/output-contract.md)
+    assert set(out) == {"status", "path", "downloaded_at", "cached", "stale", "files"}
     assert out["status"] == "ok" and out["cached"] is False
     assert out["path"] == str(Path(tmp_path) / "export")
     assert "watched.csv" in out["files"] and out["downloaded_at"]

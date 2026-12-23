@@ -60,15 +60,8 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
 | `lbx recommend-candidates [--limit N]` | `{"status": "ok", "candidates": [...]}` |
 
-Movie record:
-
-```json
-{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
- "directors": ["Akira Kurosawa"], "url": "https://letterboxd.com/film/seven-samurai/",
- "letterboxd_id": "51716", "tmdb_id": 346}
-```
-
-`tmdb_id` appears only for `lbx movie --tmdb`.
+The fields of each record, the error shape and the stability rules are in
+[docs/output-contract.md](docs/output-contract.md).
 
 `watchlist list` and `diary list` return one page of at most `--limit` items (default 100).
 `"truncated": true` means more items follow; ask for them with `--page 2` and the same
@@ -83,50 +76,14 @@ reads from Letterboxd. Watchlist movies served from the export carry only `slug`
 `year` and `url` (`directors` is empty and `letterboxd_id` is null); use `--refresh` when
 `letterboxd_id` matters (the live watchlist read does not provide `directors` either).
 
-Diary list entry (`rating` is 0.5 to 5.0 or `null`):
-
-```json
-{"movie": {"slug": "seven-samurai", "...": "..."}, "watched_on": "2024-05-12",
- "rating": 4.5, "liked": true, "rewatch": false}
-```
-
-Diary add (`--date` defaults to today, `--rating` is 0 to 5 in steps of 0.5; the review is
-always empty):
-
-```json
-{"status": "ok", "movie": {"slug": "seven-samurai", "...": "..."},
- "watched_on": "2026-12-17", "rating": 4.5, "liked": true, "rewatch": false}
-```
+`diary add` uses today when `--date` is missing, takes a `--rating` of 0 to 5 in steps of 0.5 (0
+means unrated) and always leaves the review empty.
 
 Diary add creates the entry through the site's JSON API (`POST /api/v0/production-log-entries`,
 the call letterboxd.com's own diary form makes) and was verified against a real account on
 2026-12-20. The unit tests still answer it with a synthetic response
 (`tests/fixtures/save_diary_ok.json`). The watchlist and diary list scrapers are checked
 against synthetic fixtures in unit tests and against the site in the live tests below.
-
-Profile (`lbx profile`; ratings are 0.5 to 5.0, `top_rated` and `recent_watches` hold at
-most 20 items, `top_directors` at most 10, and `average_rating` is `null` without ratings):
-
-```json
-{"status": "ok",
- "counts": {"watched": 812, "rated": 640, "diary_entries": 590, "rewatches": 41,
-            "watchlist": 120},
- "rating_distribution": {"0.5": 3, "4": 120, "4.5": 80, "5": 31},
- "average_rating": 3.71,
- "top_rated": [{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
-                "rating": 5.0}],
- "recent_watches": [{"slug": "ran", "title": "Ran", "year": 1985,
-                     "watched_on": "2026-12-01", "rating": 4.5, "rewatch": false}],
- "top_directors": [{"director": "Akira Kurosawa", "movies": 12}]}
-```
-
-Candidate (from `recommend-candidates`):
-
-```json
-{"movie": {"slug": "yojimbo", "title": "Yojimbo", "year": 1961, "...": "..."},
- "tmdb_id": 11878, "overview": "...", "genres": ["Action"], "vote_average": 8.0,
- "because_of": ["seven-samurai"], "letterboxd_match": true, "on_watchlist": false}
-```
 
 Candidates Letterboxd does not know have `"slug": null` and `"letterboxd_match": false`;
 they cannot be added to the watchlist. Seeds are your highest-rated movies (4.0 or more,
@@ -175,25 +132,12 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
   A fresh export that resolves without network can answer `watchlist list` with no request.
   Changes made on the website are not seen until the cache expires or you pass `--refresh`.
 
-## Status values
-
-`ok` (the command succeeded, a read or a write) or `error`. The exit code says the same.
-
 ## Errors and exit codes
 
-Failures print `{"status": "error", "error": {"code", "message", "details"}}` to stderr and
-nothing to stdout. Argument-parsing failures use the same format.
-
-| Exit | Meaning |
-| --- | --- |
-| 0 | success |
-| 1 | unexpected error (set `LBX_DEBUG=1` for the stack frames, without messages, on stderr); also `diary add` when a network failure left its outcome unknown (`details.outcome` is `"unknown"`: check `lbx diary list --refresh` before retrying) |
-| 2 | usage error |
-| 3 | auth: missing credentials or login failed |
-| 4 | not found: no search results, unknown slug |
-| 5 | upstream changed: expected markup or fields missing; a scraper fix is needed |
-| 6 | blocked, rate-limited (HTTP 403/429) or a network failure |
-| 7 | Letterboxd rejected the action; `details.messages` has its messages |
+Failures print one JSON object to stderr, nothing to stdout, and exit with a code from 1 to 7; see
+the table in [docs/output-contract.md](docs/output-contract.md#errors). When `diary add` exits 1
+with `details.outcome` equal to `"unknown"`, check `lbx diary list --refresh` before retrying.
+Set `LBX_DEBUG=1` for the stack frames of an unexpected error (without messages) on stderr.
 
 ## Caches
 
