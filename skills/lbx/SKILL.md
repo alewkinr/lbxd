@@ -28,7 +28,11 @@ Obey these rules for all commands.
 4. If the result of `diary add` is unknown, do not run the command again.
    A second command can make a duplicate entry.
    Refer to the section "Unknown diary result".
-5. Do not show passwords or API keys.
+   If the first command was successful, also do not log the same viewing again.
+5. If a login fails, stop. Do not try to log in again and again.
+   This rule also applies when the exit code is 6 because of the login limit.
+   Letterboxd can block the IP address after repeated logins.
+6. Do not show passwords or API keys.
    Do not tell the user to send them to you.
    If a variable is not set, tell the user its name and ask the user to set it.
 
@@ -141,7 +145,8 @@ The result is unknown if `error.details.outcome` is `"unknown"`.
 The first run can take some minutes if the user has a large history. Set a long timeout.
 Do not stop the command or start it again.
 
-1. If the user changed data on the website, get a new export:
+1. If the user changed data on the website, get a new export.
+   This is not necessary after a change with `lbx`. `lbx` then gets a new export automatically.
 
    ```bash
    lbx export --force
@@ -195,6 +200,7 @@ Use the exit code to find the correct step.
 3. If the field is there, wait for that number of seconds or longer. Then try again.
 4. If the field is not there, wait 5 minutes. Then try again one time only.
 5. If the command fails again, stop. Tell the user.
+6. If the message is about a login, try again one time only. Then stop and tell the user.
 
 ## Command list
 
