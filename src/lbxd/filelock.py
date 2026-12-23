@@ -10,7 +10,7 @@ import time
 from collections.abc import Iterator
 from pathlib import Path
 
-from lbx.output import LbxError
+from lbxd.output import LbxdError
 
 try:
     import fcntl
@@ -38,9 +38,9 @@ def lock(handle: io.TextIOWrapper, *, exclusive: bool) -> None:
                 return
             except OSError:
                 if time.monotonic() > deadline:
-                    raise LbxError("Timed out waiting for a lock file") from None
+                    raise LbxdError("Timed out waiting for a lock file") from None
                 time.sleep(0.05)
-    raise LbxError("File locking is not available on this platform")
+    raise LbxdError("File locking is not available on this platform")
 
 
 def unlock(handle: io.TextIOWrapper) -> None:

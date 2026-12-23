@@ -6,8 +6,8 @@ import re
 
 import pytest
 
-from lbx import config
-from lbx.tmdb import TmdbClient
+from lbxd import config
+from lbxd.tmdb import TmdbClient
 
 
 def test_search_seven_samurai(public_client):

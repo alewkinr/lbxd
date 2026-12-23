@@ -3,16 +3,16 @@ import json
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
-from lbx.cli import main
-from lbx.letterboxd import (
+from lbxd import cli
+from lbxd.cli import main
+from lbxd.letterboxd import (
     LetterboxdClient,
     parse_diary_page,
     parse_sidebar_movie_id,
     parse_sidebar_movie_lid,
 )
-from lbx.letterboxd import client as client_module
-from lbx.output import (
+from lbxd.letterboxd import client as client_module
+from lbxd.output import (
     AuthError,
     BlockedError,
     RejectedError,
@@ -502,7 +502,7 @@ def test_parse_sidebar_movie_id_only_accepts_film_uids():
 def test_timeout_after_submitting_is_not_a_retryable_exit_6(tmp_path, monkeypatch):
     from curl_cffi.requests.exceptions import Timeout
 
-    from lbx.output import UnknownOutcomeError
+    from lbxd.output import UnknownOutcomeError
 
     def timeout(_session):
         raise Timeout("Operation timed out for https://letterboxd.com/s/save-diary-entry")
@@ -511,21 +511,21 @@ def test_timeout_after_submitting_is_not_a_retryable_exit_6(tmp_path, monkeypatc
     with pytest.raises(UnknownOutcomeError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
-    assert "lbx diary list --refresh" in exc.value.message
+    assert "lbxd diary list --refresh" in exc.value.message
     assert "letterboxd.com/s/" not in json.dumps(exc.value.to_payload())
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
 
 
 @pytest.mark.parametrize("status", [500, 502, 503, 504])
 def test_server_error_after_submitting_is_an_unknown_outcome(tmp_path, status):
-    from lbx.output import UnknownOutcomeError
+    from lbxd.output import UnknownOutcomeError
 
     client, session = make_client(tmp_path, {("POST", SAVE_URL): FakeResponse(status, "oops")})
     with pytest.raises(UnknownOutcomeError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
     assert f"HTTP {status}" in exc.value.message
-    assert "lbx diary list --refresh" in exc.value.message
+    assert "lbxd diary list --refresh" in exc.value.message
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
 
 

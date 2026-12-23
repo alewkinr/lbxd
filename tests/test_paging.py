@@ -6,12 +6,12 @@ import json
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
-from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient
-from lbx.models import DiaryEntry, Movie
-from lbx.output import UsageError
-from lbx.paging import PageRequest
+from lbxd import cli
+from lbxd.cli import main
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.models import DiaryEntry, Movie
+from lbxd.output import UsageError
+from lbxd.paging import PageRequest
 
 SEARCH_URL = "https://letterboxd.com/s/search/seven%20samurai/?adult"
 

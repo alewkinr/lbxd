@@ -3,8 +3,8 @@ import json
 import pytest
 from conftest import FakeResponse, load_fixture
 
-from lbx.output import AuthError, BlockedError, NotFoundError, UpstreamChangedError
-from lbx.tmdb import TmdbClient
+from lbxd.output import AuthError, BlockedError, NotFoundError, UpstreamChangedError
+from lbxd.tmdb import TmdbClient
 
 
 class TmdbSession:

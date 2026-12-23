@@ -76,7 +76,7 @@ def test_fixture_has_no_secrets(path):
     assert "com.xk72.webparts.csrf=" not in text
     import os
 
-    for name in CONFIGURED_USERNAMES | {os.environ.get("LBX_USERNAME", "").lower()} - {""}:
+    for name in CONFIGURED_USERNAMES | {os.environ.get("LBXD_USERNAME", "").lower()} - {""}:
         assert name not in text.lower(), f"username {name!r} in {path.name}"
 
 

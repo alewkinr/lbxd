@@ -1,12 +1,12 @@
-# lbx project conventions
+# lbxd project conventions
 
-Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbx`, Typer). Use `uv` for everything:
+Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbxd`, Typer). Use `uv` for everything:
 `uv sync`, `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`.
 
-This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKILL.md](skills/lbx/SKILL.md).
+This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/lbxd/SKILL.md](skills/lbxd/SKILL.md).
 
-- Output contract: each command emits one JSON object via `lbx.output.emit` (stdout, exit 0)
-  or raises an `LbxError` subclass (stderr JSON, exit code from the class). Never print
+- Output contract: each command emits one JSON object via `lbxd.output.emit` (stdout, exit 0)
+  or raises an `LbxdError` subclass (stderr JSON, exit code from the class). Never print
   anything else, never prompt, never put secrets or full response headers in output.
   `README.md` is the authority on fields and exit codes, pinned by
   `tests/test_contract.py`. A change to it also goes into `CHANGELOG.md` and the skill.
@@ -15,14 +15,14 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
 - Layering: the `letterboxd/` package is the only code that knows Letterboxd URLs and HTML (`urls`,
   `parsers`, `session`, `client`); parsers are pure functions tested against fixtures. `cli.py` commands stay thin.
 - Paging: every command that returns a list takes `--page-size` and `--page-token` and returns
-  `next_page_token`, through `lbx.paging.PageRequest`. Put every argument that selects or orders
+  `next_page_token`, through `lbxd.paging.PageRequest`. Put every argument that selects or orders
   the items into its query.
 - Naming: say "movie" everywhere (commands, JSON, modules, comments). Only Letterboxd's own
   URL paths and payload fields (`/film/`, `filmId`) keep "film".
-- Credentials come from `LBX_USERNAME`, `LBX_PASSWORD`, `TMDB_API_KEY` only (`TMDB_API_KEY`
+- Credentials come from `LBXD_USERNAME`, `LBXD_PASSWORD`, `TMDB_API_KEY` only (`TMDB_API_KEY`
   may be a v3 API key or a v4 read access token; see `tmdb.py`). Caches are per
   account under `accounts/<username>-<hash>/`; `movies.sqlite` is shared public data.
-  Request pacing is tuned by `LBX_RATE`, `LBX_BURST` and `LBX_MAX_WAIT` (see `config.py`).
+  Request pacing is tuned by `LBXD_RATE`, `LBXD_BURST` and `LBXD_MAX_WAIT` (see `config.py`).
 - Search must use `impersonate="chrome"`; session requests use `firefox133`.
 - Tests: `uv run pytest` never touches the network (fake session/resolver/TMDB injected,
   `make_client`, `make_movie_cache`, `make_tmdb` are patched in CLI tests). Live checks are
@@ -50,7 +50,7 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
   `UpstreamChangedError`, never a re-login. Never key on a sign-in form in an ordinary page:
   every Letterboxd page embeds one, and the resulting re-login storm gets the account blocked.
 - Unexpected exceptions report only their type (exit 1; network errors exit 6) so URLs and
-  tokens never reach output; `LBX_DEBUG=1` adds the stack frames (never exception messages).
+  tokens never reach output; `LBXD_DEBUG=1` adds the stack frames (never exception messages).
 - POSTs (login, writes) never follow redirects: a 307/308 would replay credentials/body at the target.
 - A diary write that ends in a connection failure or a 5xx answer is exit 1 with the code
   `unknown_outcome`, not a retryable exit 6. A throttled 503 stays exit 6.
@@ -58,7 +58,7 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
   redirects itself (each hop paced) and raises `BlockedError` for challenges and 403/429, so
   callers never parse challenge pages. Never call `session.get`/`post` directly.
 - Pacer state (`pacing.json` + lock, token bucket, cooldown, strikes, login times) is shared
-  by all processes and accounts. `--max-wait`/`LBX_MAX_WAIT` budgets throttle waits only;
+  by all processes and accounts. `--max-wait`/`LBXD_MAX_WAIT` budgets throttle waits only;
   pacing waits are free.
 - Retries: page GETs and watchlist add/remove retry once after a cooldown that fits the
   budget; login and `diary add` never retry on a throttle signal or network failure.

@@ -1,10 +1,10 @@
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx.letterboxd import LetterboxdClient
-from lbx.models import Movie
-from lbx.moviecache import MISS_TTL, MovieCache
-from lbx.output import BlockedError, NotFoundError, UpstreamChangedError
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.models import Movie
+from lbxd.moviecache import MISS_TTL, MovieCache
+from lbxd.output import BlockedError, NotFoundError, UpstreamChangedError
 
 MOVIE_URL = "https://letterboxd.com/film/seven-samurai/"
 
@@ -249,7 +249,7 @@ def test_resolve_tmdb_id_no_match(response):
 
 
 def test_resolve_tmdb_id_blocked():
-    from lbx.output import BlockedError
+    from lbxd.output import BlockedError
 
     lb = make_lb({("GET", "https://letterboxd.com/tmdb/5/"): FakeResponse(429)})
     with pytest.raises(BlockedError):
@@ -257,10 +257,10 @@ def test_resolve_tmdb_id_blocked():
 
 
 def test_resolve_tmdb_id_server_error_is_not_a_miss():
-    from lbx.output import LbxError
+    from lbxd.output import LbxdError
 
     lb = make_lb({("GET", "https://letterboxd.com/tmdb/5/"): FakeResponse(503)})
-    with pytest.raises(LbxError):
+    with pytest.raises(LbxdError):
         lb.resolve_tmdb_id(5)
 
 

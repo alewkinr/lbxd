@@ -6,12 +6,12 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from lbx.export import ExportData
-from lbx.models import Movie
-from lbx.moviecache import MovieCache
-from lbx.output import NotFoundError
-from lbx.paging import PageRequest
-from lbx.tmdb import TmdbClient
+from lbxd.export import ExportData
+from lbxd.models import Movie
+from lbxd.moviecache import MovieCache
+from lbxd.output import NotFoundError
+from lbxd.paging import PageRequest
+from lbxd.tmdb import TmdbClient
 
 SEED_LIMIT = 20
 SEED_MIN_RATING = 4.0

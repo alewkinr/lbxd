@@ -13,7 +13,7 @@ class Status(StrEnum):
     ERROR = "error"
 
 
-class LbxError(Exception):
+class LbxdError(Exception):
     """Base class for expected failures; carries a code and exit code."""
 
     code = "unexpected"
@@ -31,38 +31,38 @@ class LbxError(Exception):
         }
 
 
-class UnknownOutcomeError(LbxError):
+class UnknownOutcomeError(LbxdError):
     """A write that may or may not have been applied: a blind retry could repeat it."""
 
     code = "unknown_outcome"
 
 
-class UsageError(LbxError):
+class UsageError(LbxdError):
     code = "usage"
     exit_code = 2
 
 
-class AuthError(LbxError):
+class AuthError(LbxdError):
     code = "auth"
     exit_code = 3
 
 
-class NotFoundError(LbxError):
+class NotFoundError(LbxdError):
     code = "not_found"
     exit_code = 4
 
 
-class UpstreamChangedError(LbxError):
+class UpstreamChangedError(LbxdError):
     code = "upstream_changed"
     exit_code = 5
 
 
-class BlockedError(LbxError):
+class BlockedError(LbxdError):
     code = "blocked"
     exit_code = 6
 
 
-class RejectedError(LbxError):
+class RejectedError(LbxdError):
     code = "rejected"
     exit_code = 7
 
@@ -84,7 +84,7 @@ def emit(payload: dict[str, Any]) -> None:
     _write(sys.stdout, body)
 
 
-def fail(error: LbxError) -> NoReturn:
+def fail(error: LbxdError) -> NoReturn:
     """Print the error JSON on stderr and exit with the error's exit code."""
     _write(sys.stderr, error.to_payload())
     raise SystemExit(error.exit_code)

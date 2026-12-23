@@ -3,10 +3,10 @@ import json
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
-from lbx.cli import main
-from lbx.letterboxd import LetterboxdClient, parse_search_results
-from lbx.output import BlockedError, NotFoundError, UpstreamChangedError
+from lbxd import cli
+from lbxd.cli import main
+from lbxd.letterboxd import LetterboxdClient, parse_search_results
+from lbxd.output import BlockedError, NotFoundError, UpstreamChangedError
 
 SEARCH_URL = "https://letterboxd.com/s/search/seven%20samurai/?adult"
 

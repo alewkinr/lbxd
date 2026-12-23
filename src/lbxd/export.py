@@ -21,8 +21,8 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path, PurePosixPath
 from typing import TypedDict
 
-from lbx import filelock
-from lbx.output import LbxError, UpstreamChangedError
+from lbxd import filelock
+from lbxd.output import LbxdError, UpstreamChangedError
 
 META_NAME = "meta.json"
 LOCK_NAME = "export.lock"
@@ -41,7 +41,7 @@ class ExportMeta(TypedDict, total=False):
 
 
 class ExportStatus(ExportMeta):
-    """What `lbx export` reports: the meta plus where the export lives and whether it was reused."""
+    """What `lbxd export` reports: the meta, where the export lives and whether it was reused."""
 
     path: str
     cached: bool
@@ -367,7 +367,7 @@ def watchlist_if_fresh(
                 return None
             rows = read_watchlist(directory, resolver)
             downloaded = datetime.fromisoformat(str(meta["downloaded_at"]))
-    except (OSError, ValueError, KeyError, csv.Error, LbxError):
+    except (OSError, ValueError, KeyError, csv.Error, LbxdError):
         return None  # optional shortcut: any trouble reading it falls back to the live read
     if downloaded.tzinfo is None:
         downloaded = downloaded.replace(tzinfo=UTC)

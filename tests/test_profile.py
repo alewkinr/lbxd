@@ -4,14 +4,14 @@ from pathlib import Path
 import pytest
 from conftest import FIXTURES, FakeResponse, FakeSession, load_fixture
 
-from lbx import cli, export
-from lbx.cli import main
-from lbx.export import DiaryRecord, ExportData, ExportMovie, RatedMovie
-from lbx.letterboxd import LetterboxdClient
-from lbx.models import Movie
-from lbx.output import AuthError, BlockedError, NotFoundError
-from lbx.paging import PageRequest
-from lbx.profile import build_profile, recommend_candidates, select_seeds
+from lbxd import cli, export
+from lbxd.cli import main
+from lbxd.export import DiaryRecord, ExportData, ExportMovie, RatedMovie
+from lbxd.letterboxd import LetterboxdClient
+from lbxd.models import Movie
+from lbxd.output import AuthError, BlockedError, NotFoundError
+from lbxd.paging import PageRequest
+from lbxd.profile import build_profile, recommend_candidates, select_seeds
 
 
 class FakeMovies:

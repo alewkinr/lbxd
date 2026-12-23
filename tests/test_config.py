@@ -1,7 +1,7 @@
 import pytest
 
-from lbx import config
-from lbx.output import AuthError
+from lbxd import config
+from lbxd.output import AuthError
 
 
 @pytest.fixture(autouse=True)
@@ -12,8 +12,8 @@ def clean_env(monkeypatch, tmp_path):
 
 
 def test_credentials_from_env(monkeypatch):
-    monkeypatch.setenv("LBX_USERNAME", "alice")
-    monkeypatch.setenv("LBX_PASSWORD", "s3cret")
+    monkeypatch.setenv("LBXD_USERNAME", "alice")
+    monkeypatch.setenv("LBXD_PASSWORD", "s3cret")
     assert config.get_credentials() == ("alice", "s3cret")
 
 
@@ -22,9 +22,9 @@ def test_tmdb_key_from_env(monkeypatch):
     assert config.get_tmdb_key() == "key123"
 
 
-@pytest.mark.parametrize("missing", ["LBX_USERNAME", "LBX_PASSWORD"])
+@pytest.mark.parametrize("missing", ["LBXD_USERNAME", "LBXD_PASSWORD"])
 def test_missing_credential_names_variable_without_secret(monkeypatch, missing):
-    values = {"LBX_USERNAME": "alice", "LBX_PASSWORD": "s3cret-value"}
+    values = {"LBXD_USERNAME": "alice", "LBXD_PASSWORD": "s3cret-value"}
     for name, value in values.items():
         if name != missing:
             monkeypatch.setenv(name, value)
@@ -68,6 +68,6 @@ def test_account_dir_does_not_collide_for_similar_usernames():
 
 
 def test_password_is_not_stripped(monkeypatch):
-    monkeypatch.setenv("LBX_USERNAME", "alice")
-    monkeypatch.setenv("LBX_PASSWORD", " pa ss ")
+    monkeypatch.setenv("LBXD_USERNAME", "alice")
+    monkeypatch.setenv("LBXD_PASSWORD", " pa ss ")
     assert config.get_credentials() == ("alice", " pa ss ")

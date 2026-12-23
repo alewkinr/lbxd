@@ -12,16 +12,16 @@ from typing import Any
 import typer
 from curl_cffi.requests.exceptions import RequestException
 
-from lbx import __version__, config, export
-from lbx.export import ExportData
-from lbx.exportread import watchlist_offline
-from lbx.letterboxd import LetterboxdClient, cooldown_details
-from lbx.letterboxd.pacing import Budget
-from lbx.moviecache import MovieCache
-from lbx.output import BlockedError, LbxError, UsageError, emit, fail
-from lbx.paging import PageRequest
-from lbx.profile import DEFAULT_CANDIDATE_PAGE_SIZE, build_profile, recommend_candidates
-from lbx.tmdb import TmdbClient
+from lbxd import __version__, config, export
+from lbxd.export import ExportData
+from lbxd.exportread import watchlist_offline
+from lbxd.letterboxd import LetterboxdClient, cooldown_details
+from lbxd.letterboxd.pacing import Budget
+from lbxd.moviecache import MovieCache
+from lbxd.output import BlockedError, LbxdError, UsageError, emit, fail
+from lbxd.paging import PageRequest
+from lbxd.profile import DEFAULT_CANDIDATE_PAGE_SIZE, build_profile, recommend_candidates
+from lbxd.tmdb import TmdbClient
 
 DEFAULT_SEARCH_PAGE_SIZE = 10
 DEFAULT_LIST_PAGE_SIZE = 100
@@ -47,10 +47,10 @@ def root(
         None,
         "--max-wait",
         metavar="SECONDS",
-        help="Longest total wait for Letterboxd throttling, 0-3600 (default: LBX_MAX_WAIT or 60).",
+        help="Longest total wait for Letterboxd throttling, 0-3600 (default: LBXD_MAX_WAIT or 60).",
     ),
 ) -> None:
-    """lbx root command."""
+    """lbxd root command."""
     global _budget
     seconds = (
         config.validate_max_wait(max_wait, "--max-wait")
@@ -254,19 +254,19 @@ def _print_frames(exc: BaseException) -> None:
         current = current.__cause__ or current.__context__
 
 
-def _error_for(exc: Exception) -> LbxError:
+def _error_for(exc: Exception) -> LbxdError:
     """Map an unexpected exception to the error reported for it."""
     # Click usage errors (typer vendors click, so match structurally).
     format_message = getattr(exc, "format_message", None)
     if callable(format_message):
         return UsageError(format_message())
     # Raw exception text can carry URLs or credentials: report the type only
-    # (LBX_DEBUG=1 prints the stack frames, without messages, on stderr ahead of the JSON line).
-    if os.environ.get("LBX_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
+    # (LBXD_DEBUG=1 prints the stack frames, without messages, on stderr ahead of the JSON line).
+    if os.environ.get("LBXD_DEBUG", "").strip().lower() in ("1", "true", "yes", "on"):
         _print_frames(exc)
     if isinstance(exc, RequestException):
         return BlockedError(f"Network request failed ({type(exc).__name__})", cooldown_details())
-    return LbxError(f"Unexpected error ({type(exc).__name__})")
+    return LbxdError(f"Unexpected error ({type(exc).__name__})")
 
 
 def main(argv: list[str] | None = None, cli: typer.Typer = app) -> None:
@@ -275,7 +275,7 @@ def main(argv: list[str] | None = None, cli: typer.Typer = app) -> None:
         code = cli(args=argv, standalone_mode=False)
         if isinstance(code, int) and code:
             raise SystemExit(code)
-    except LbxError as err:
+    except LbxdError as err:
         fail(err)
     except typer.Exit as exc:
         raise SystemExit(exc.exit_code) from None

@@ -4,8 +4,8 @@
 HTTP classification, `client` is the movie/watchlist/diary/export API on top of them.
 """
 
-from lbx.letterboxd.client import LetterboxdClient
-from lbx.letterboxd.parsers import (
+from lbxd.letterboxd.client import LetterboxdClient
+from lbxd.letterboxd.parsers import (
     parse_diary_page,
     parse_movie_page,
     parse_search_results,
@@ -15,8 +15,8 @@ from lbx.letterboxd.parsers import (
     validate_date,
     validate_rating,
 )
-from lbx.letterboxd.session import check_json_result, cooldown_details
-from lbx.letterboxd.urls import LOGIN_URL, movie_url, short_id_from_uri, short_url, slug_from_url
+from lbxd.letterboxd.session import check_json_result, cooldown_details
+from lbxd.letterboxd.urls import LOGIN_URL, movie_url, short_id_from_uri, short_url, slug_from_url
 
 __all__ = [
     "LOGIN_URL",

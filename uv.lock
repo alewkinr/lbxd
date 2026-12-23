@@ -175,7 +175,7 @@ wheels = [
 ]
 
 [[package]]
-name = "lbx"
+name = "lbxd"
 version = "0.1.0"
 source = { editable = "." }
 dependencies = [

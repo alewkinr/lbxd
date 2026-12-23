@@ -1,18 +1,18 @@
 [build-system]
-requires = ["setuptools>=61.0"]
+requires = ["setuptools>=77.0"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "lbx"
+name = "lbxd"
 version = "0.1.0"
 authors = [{ name = "Ramil Aleshkin" }]
-description = "Agent-oriented, non-interactive Letterboxd CLI with JSON output."
+description = "Unofficial, agent-oriented Letterboxd CLI with JSON output."
 readme = "README.md"
-license = { file = "LICENCE" }
+license = "MIT"
+license-files = ["LICENCE"]
 requires-python = ">=3.12"
 classifiers = [
   "Programming Language :: Python :: 3",
-  "License :: OSI Approved :: MIT License",
   "Operating System :: OS Independent",
 ]
 dependencies = [
@@ -22,11 +22,14 @@ dependencies = [
   "platformdirs>=4.0",
 ]
 
+[project.urls]
+Repository = "https://github.com/alewkinr/lbx"
+
 [dependency-groups]
 dev = ["pytest>=8", "ruff>=0.6"]
 
 [project.scripts]
-lbx = "lbx.cli:main"
+lbxd = "lbxd.cli:main"
 
 [tool.setuptools.packages.find]
 where = ["src"]

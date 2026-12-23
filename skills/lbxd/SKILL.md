@@ -1,12 +1,12 @@
 ---
-name: lbx
-description: Read and change the Letterboxd account of the user with the lbx CLI. Find movies, show the watchlist, diary, ratings and taste profile, and get data for movie recommendations. Use this skill when the user asks what they watched or want to watch. Use it when the user wants to log, rate, add or remove a movie, or wants movie recommendations. Use it also when the user does not name Letterboxd or lbx.
-compatibility: The `lbx` program must be on PATH. Account commands use LBX_USERNAME and LBX_PASSWORD. The recommend-candidates command also uses TMDB_API_KEY.
+name: lbxd
+description: Read and change the Letterboxd account of the user with the lbxd CLI. Find movies, show the watchlist, diary, ratings and taste profile, and get data for movie recommendations. Use this skill when the user asks what they watched or want to watch. Use it when the user wants to log, rate, add or remove a movie, or wants movie recommendations. Use it also when the user does not name Letterboxd or lbxd.
+compatibility: The `lbxd` program must be on PATH. Account commands use LBXD_USERNAME and LBXD_PASSWORD. The recommend-candidates command also uses TMDB_API_KEY.
 ---
 
-# How to use lbx
+# How to use lbxd
 
-`lbx` is a command-line program for Letterboxd. A command does not stop to ask
+`lbxd` is a command-line program for Letterboxd. A command does not stop to ask
 questions or wait for input. Give all the data in the command.
 Each command gives one JSON object:
 
@@ -20,8 +20,8 @@ Obey these rules for all commands.
 1. Change the account only when the user tells you to.
    This rule applies to every command that writes to the account.
    If you recommend a movie, do not add it automatically.
-2. Run only one `lbx` command at a time.
-   All `lbx` commands use the same request limit. If you exceed it, Letterboxd can block access.
+2. Run only one `lbxd` command at a time.
+   All `lbxd` commands use the same request limit. If you exceed it, Letterboxd can block access.
    The user must then possibly do more work, such as a new login. Do not exceed the limit.
 3. If the exit code is 6, stop and wait.
    Refer to the section "Exit code 6".
@@ -44,7 +44,7 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Search for the title:
 
    ```bash
-   lbx search "seven samurai" --page-size 5
+   lbxd search "seven samurai" --page-size 5
    ```
 
 2. Compare the title, year and directors with the request.
@@ -58,21 +58,21 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Run one of these commands:
 
    ```bash
-   lbx watchlist list --page-size 50
-   lbx diary list --since 2026-12-01
+   lbxd watchlist list --page-size 50
+   lbxd diary list --since 2026-12-01
    ```
 
 2. Look at `next_page_token`. If it is not empty, there are more items.
    Refer to the section "Get more items".
 
-`lbx` can use saved data for these lists. The data can be some minutes old, or older.
+`lbxd` can use saved data for these lists. The data can be some minutes old, or older.
 Add `--refresh` to read the data from Letterboxd again. Use it only in these conditions:
 
 - The user changed the list on the website.
 - The result of a change is unknown.
 - You must have `letterboxd_id`, and its value is null.
 
-Do not use `--refresh` after a successful change with `lbx`. The list already shows that change.
+Do not use `--refresh` after a successful change with `lbxd`. The list already shows that change.
 
 ## Get more items
 
@@ -83,7 +83,7 @@ These commands give one page of items: `search`, `watchlist list`, `diary list` 
 2. If it is not empty, run the same command again and add the token:
 
    ```bash
-   lbx watchlist list --page-size 50 --page-token TOKEN
+   lbxd watchlist list --page-size 50 --page-token TOKEN
    ```
 
 3. Do these steps again until `next_page_token` is empty.
@@ -108,8 +108,8 @@ not correct now. Run the command again without `--page-token`.
 3. Run the applicable command:
 
    ```bash
-   lbx watchlist add yojimbo
-   lbx watchlist remove yojimbo
+   lbxd watchlist add yojimbo
+   lbxd watchlist remove yojimbo
    ```
 
 4. Look at `status`. The value `ok` means that Letterboxd accepted the change.
@@ -119,7 +119,7 @@ not correct now. Run the command again without `--page-token`.
 
 ## Add a diary entry
 
-`lbx` cannot change or delete a diary entry. It also cannot write a review.
+`lbxd` cannot change or delete a diary entry. It also cannot write a review.
 Thus, make sure that the data is correct before you run the command.
 
 1. Make sure that the user told you to add the entry.
@@ -136,7 +136,7 @@ Thus, make sure that the data is correct before you run the command.
 4. Run the command one time:
 
    ```bash
-   lbx diary add ran --date 2026-12-20 --rating 4.5 --liked
+   lbxd diary add ran --date 2026-12-20 --rating 4.5 --liked
    ```
 
 5. Look at `status`. The value `ok` means that Letterboxd saved the new diary entry.
@@ -151,7 +151,7 @@ The result is unknown if `error.code` is `unknown_outcome`.
 2. Read the diary from Letterboxd:
 
    ```bash
-   lbx diary list --refresh
+   lbxd diary list --refresh
    ```
 
 3. Find the movie and the date in `entries`.
@@ -164,22 +164,22 @@ The first run can take some minutes if the user has a large history. Set a long 
 Do not stop the command or start it again.
 
 1. If the user changed data on the website, get a new export.
-   This is not necessary after a change with `lbx`. `lbx` then gets a new export automatically.
+   This is not necessary after a change with `lbxd`. `lbxd` then gets a new export automatically.
 
    ```bash
-   lbx export --force
+   lbxd export --force
    ```
 
 2. Get the taste profile of the user:
 
    ```bash
-   lbx profile
+   lbxd profile
    ```
 
 3. Get the candidates. This list does not include movies that the user watched:
 
    ```bash
-   lbx recommend-candidates --page-size 20
+   lbxd recommend-candidates --page-size 20
    ```
 
 4. Select the best candidates for the request.
@@ -208,13 +208,13 @@ Then use the exit code to find the correct step.
 | 2 | Incorrect command | Correct the command. Use `--help` to see the options. |
 | 3 | Login failure, or a variable is not set | Tell the user. Do not try again. |
 | 4 | Movie not found | Search again with a different title. |
-| 5 | Letterboxd changed its pages | Tell the user that `lbx` must have an update. Do not try again. |
+| 5 | Letterboxd changed its pages | Tell the user that `lbxd` must have an update. Do not try again. |
 | 6 | Too many requests, blocked access or network failure | Refer to the section "Exit code 6". |
 | 7 | Letterboxd did not accept the change | Tell the user the reason in `error.message`. |
 
 ### Exit code 6
 
-1. Do not run a different `lbx` command.
+1. Do not run a different `lbxd` command.
 2. Look for `error.details.retry_after_seconds`.
 3. If the field is there, wait for that number of seconds or longer. Then try again.
 4. If the field is not there, wait 5 minutes. Then try again one time only.
@@ -224,16 +224,16 @@ Then use the exit code to find the correct step.
 
 | Command | Function | Primary output |
 | --- | --- | --- |
-| `lbx search "ran" --page-size 5` | Find movies. The default page size is 10. | `movies`, `next_page_token` |
-| `lbx movie ran --tmdb` | Show one movie. `--tmdb` adds `tmdb_id`. | `movie` |
-| `lbx watchlist list` | Show the watchlist. | `movies`, `next_page_token` |
-| `lbx watchlist add ran` | Add a movie to the watchlist. | `movie` |
-| `lbx watchlist remove ran` | Remove a movie from the watchlist. | `movie` |
-| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `next_page_token` |
-| `lbx diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
-| `lbx export` | Download the account export. `lbx` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
-| `lbx profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
-| `lbx recommend-candidates` | Show movies that the user did not watch. The default page size is 20. | `candidates`, `next_page_token` |
+| `lbxd search "ran" --page-size 5` | Find movies. The default page size is 10. | `movies`, `next_page_token` |
+| `lbxd movie ran --tmdb` | Show one movie. `--tmdb` adds `tmdb_id`. | `movie` |
+| `lbxd watchlist list` | Show the watchlist. | `movies`, `next_page_token` |
+| `lbxd watchlist add ran` | Add a movie to the watchlist. | `movie` |
+| `lbxd watchlist remove ran` | Remove a movie from the watchlist. | `movie` |
+| `lbxd diary list` | Show the diary. The newest entry is first. | `entries`, `next_page_token` |
+| `lbxd diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
+| `lbxd export` | Download the account export. `lbxd` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
+| `lbxd profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
+| `lbxd recommend-candidates` | Show movies that the user did not watch. The default page size is 20. | `candidates`, `next_page_token` |
 
 ## Environment variables
 
@@ -241,23 +241,23 @@ The `search` and `movie` commands do not use a password or an API key.
 
 | Variable | Function |
 | --- | --- |
-| `LBX_USERNAME`, `LBX_PASSWORD` | Log in to Letterboxd. All other commands use them. |
+| `LBXD_USERNAME`, `LBXD_PASSWORD` | Log in to Letterboxd. All other commands use them. |
 | `TMDB_API_KEY` | Get candidates. Only `recommend-candidates` uses it. |
-| `LBX_MAX_WAIT` | Set the default for `--max-wait`. |
-| `LBX_RATE` | Set the number of requests for each second. The default is 1. |
-| `LBX_BURST` | Set the number of requests that can occur together. The default is 4. |
+| `LBXD_MAX_WAIT` | Set the default for `--max-wait`. |
+| `LBXD_RATE` | Set the number of requests for each second. The default is 1. |
+| `LBXD_BURST` | Set the number of requests that can occur together. The default is 4. |
 
-Do not change `LBX_RATE` or `LBX_BURST`. Only the user can change them.
+Do not change `LBXD_RATE` or `LBXD_BURST`. Only the user can change them.
 
 ## Maximum wait time
 
-Letterboxd can temporarily block requests. `lbx` then waits before it sends more requests.
+Letterboxd can temporarily block requests. `lbxd` then waits before it sends more requests.
 Use `--max-wait` to set the maximum wait time. Use 0 to 3600 seconds. The default is 60.
 Put this option before the command name:
 
 ```bash
-lbx --max-wait 300 profile
+lbxd --max-wait 300 profile
 ```
 
 - For a long command, use a larger value.
-- If you do not want `lbx` to wait for a block to end, use `--max-wait 0`.
+- If you do not want `lbxd` to wait for a block to end, use `--max-wait 0`.

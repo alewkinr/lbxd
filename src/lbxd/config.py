@@ -13,10 +13,10 @@ from pathlib import Path
 
 from platformdirs import user_cache_dir
 
-from lbx.output import AuthError, UsageError
+from lbxd.output import AuthError, UsageError
 
-USERNAME_VAR = "LBX_USERNAME"
-PASSWORD_VAR = "LBX_PASSWORD"
+USERNAME_VAR = "LBXD_USERNAME"
+PASSWORD_VAR = "LBXD_PASSWORD"
 TMDB_KEY_VAR = "TMDB_API_KEY"
 
 
@@ -29,7 +29,7 @@ def _require(name: str, *, strip: bool = True) -> str:
 
 
 def get_credentials() -> tuple[str, str]:
-    """Return (username, password) from LBX_USERNAME / LBX_PASSWORD."""
+    """Return (username, password) from LBXD_USERNAME / LBXD_PASSWORD."""
     # the password is used verbatim: leading/trailing spaces can be part of it
     return _require(USERNAME_VAR), _require(PASSWORD_VAR, strip=False)
 
@@ -41,7 +41,7 @@ def get_tmdb_key() -> str:
 
 def cache_dir() -> Path:
     """Root cache directory (account-independent data lives here)."""
-    return Path(user_cache_dir("lbx"))
+    return Path(user_cache_dir("lbxd"))
 
 
 def account_dir(username: str) -> Path:
@@ -55,9 +55,9 @@ def account_dir(username: str) -> Path:
     return cache_dir() / "accounts" / f"{prefix}-{digest}"
 
 
-RATE_VAR = "LBX_RATE"
-BURST_VAR = "LBX_BURST"
-MAX_WAIT_VAR = "LBX_MAX_WAIT"
+RATE_VAR = "LBXD_RATE"
+BURST_VAR = "LBXD_BURST"
+MAX_WAIT_VAR = "LBXD_MAX_WAIT"
 
 
 def _number(name: str, raw: str, low: float, high: float, *, integer: bool = False) -> float:
@@ -78,12 +78,12 @@ def _setting(name: str, default: str, low: float, high: float, *, integer: bool 
 
 
 def pacing_rate() -> float:
-    """Sustained Letterboxd requests per second (LBX_RATE, default 1.0, 0.1-5)."""
+    """Sustained Letterboxd requests per second (LBXD_RATE, default 1.0, 0.1-5)."""
     return _setting(RATE_VAR, "1.0", 0.1, 5)
 
 
 def pacing_burst() -> int:
-    """Token bucket size (LBX_BURST, default 4, 1-20)."""
+    """Token bucket size (LBXD_BURST, default 4, 1-20)."""
     return int(_setting(BURST_VAR, "4", 1, 20, integer=True))
 
 
@@ -93,5 +93,5 @@ def validate_max_wait(raw: str | float, name: str = MAX_WAIT_VAR) -> float:
 
 
 def max_wait() -> float:
-    """Seconds one invocation may wait out throttle cooldowns (LBX_MAX_WAIT, default 60)."""
+    """Seconds one invocation may wait out throttle cooldowns (LBXD_MAX_WAIT, default 60)."""
     return _setting(MAX_WAIT_VAR, "60", 0, 3600)

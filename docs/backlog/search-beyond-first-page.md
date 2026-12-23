@@ -1,11 +1,11 @@
 ---
 worth: later
-where: src/lbx/letterboxd/client.py:111
+where: src/lbxd/letterboxd/client.py:111
 added: 2026-12-23
 ---
 # read search results beyond Letterboxd's first page
 
-`lbx search` sends one request and cuts that results page to the requested size. When the caller asks for
+`lbxd search` sends one request and cuts that results page to the requested size. When the caller asks for
 more movies than the page holds, it gets only what is there and an empty `next_page_token`, although
 Letterboxd may have more.
 

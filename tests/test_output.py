@@ -2,12 +2,12 @@ import json
 
 import pytest
 
-from lbx import output
-from lbx.cli import main
-from lbx.output import (
+from lbxd import output
+from lbxd.cli import main
+from lbxd.output import (
     AuthError,
     BlockedError,
-    LbxError,
+    LbxdError,
     NotFoundError,
     RejectedError,
     UpstreamChangedError,
@@ -26,7 +26,7 @@ def test_emit_reports_ok(capsys):
 @pytest.mark.parametrize(
     ("exc", "code", "exit_code"),
     [
-        (LbxError, "unexpected", 1),
+        (LbxdError, "unexpected", 1),
         (UsageError, "usage", 2),
         (AuthError, "auth", 3),
         (NotFoundError, "not_found", 4),
@@ -86,7 +86,7 @@ def test_unknown_option(capsys, demo_app):
     _assert_usage_error(capsys, info)
 
 
-def test_lbx_error_in_command_is_mapped(capsys):
+def test_lbxd_error_in_command_is_mapped(capsys):
     import typer
 
     demo = typer.Typer(add_completion=False)

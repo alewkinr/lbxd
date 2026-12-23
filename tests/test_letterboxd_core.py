@@ -4,16 +4,16 @@ import stat
 import pytest
 from conftest import FakeResponse, FakeSession, load_fixture
 
-from lbx import cli
-from lbx.cli import main
-from lbx.letterboxd import (
+from lbxd import cli
+from lbxd.cli import main
+from lbxd.letterboxd import (
     LOGIN_URL,
     LetterboxdClient,
     check_json_result,
     parse_movie_page,
     slug_from_url,
 )
-from lbx.output import (
+from lbxd.output import (
     AuthError,
     BlockedError,
     NotFoundError,
@@ -159,7 +159,7 @@ def test_concurrent_saves_use_distinct_temp_files(tmp_path, monkeypatch):
     temps = []
     real_replace = __import__("os").replace
     monkeypatch.setattr(
-        "lbx.filelock.os.replace", lambda a, b: (temps.append(a), real_replace(a, b))
+        "lbxd.filelock.os.replace", lambda a, b: (temps.append(a), real_replace(a, b))
     )
     client._save_cookies()
     client._save_cookies()
@@ -193,7 +193,7 @@ def test_expired_cached_cookie_is_not_restored(tmp_path):
 
 
 def test_sign_in_inside_a_film_path_is_not_a_login_redirect():
-    from lbx.letterboxd.session import page_logged_out
+    from lbxd.letterboxd.session import page_logged_out
 
     inside = FakeResponse(302, headers={"location": "/film/sign-in/"})
     assert page_logged_out(inside) is False
@@ -475,13 +475,13 @@ def test_write_redirected_to_login_counts_as_logged_out(tmp_path):
     ],
 )
 def test_logged_out_detection_is_exact(body):
-    from lbx.letterboxd.session import is_logged_out_json
+    from lbxd.letterboxd.session import is_logged_out_json
 
     assert is_logged_out_json(FakeResponse(200, json_data=body)) is False
 
 
 def test_logged_out_detection_matches_listed_code_of_a_failure():
-    from lbx.letterboxd.session import is_logged_out_json
+    from lbxd.letterboxd.session import is_logged_out_json
 
     body = {"result": False, "errorCodes": ["must.be.logged.in"]}
     assert is_logged_out_json(FakeResponse(200, json_data=body)) is True
@@ -569,7 +569,7 @@ def test_cf_mitigated_challenge_with_a_plain_body_is_a_throttle(tmp_path):
 
 
 def test_write_answered_with_a_server_error_drops_the_watchlist_cache(tmp_path):
-    from lbx import listcache
+    from lbxd import listcache
 
     cache = listcache.ListCache(tmp_path, "watchlist")
     cache.store([{"slug": "x"}], complete=True, since=None, generation=0)
@@ -589,7 +589,7 @@ def test_write_answered_with_a_server_error_drops_the_watchlist_cache(tmp_path):
 
 
 def test_missing_account_parents_are_private(tmp_path):
-    from lbx import filelock
+    from lbxd import filelock
 
     with filelock.locked(tmp_path / "accounts" / "a-1" / "lists" / "w.lock"):
         pass
@@ -610,6 +610,6 @@ def test_missing_account_parents_are_private(tmp_path):
     ],
 )
 def test_error_messages_carry_what_letterboxd_said(messages, expected):
-    from lbx.letterboxd.session import _with_reason
+    from lbxd.letterboxd.session import _with_reason
 
     assert _with_reason("Rejected", messages) == expected

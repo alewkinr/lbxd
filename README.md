@@ -1,10 +1,10 @@
-# lbx
+# lbxd
 
-Agent-oriented, non-interactive Letterboxd CLI. Every command prints one JSON object
+Unofficial, agent-oriented, non-interactive Letterboxd CLI. Every command prints one JSON object
 (stdout on success, stderr on failure) and uses meaningful exit codes. It never prompts.
 The only plain-text outputs are for people: `--version`, the `--help` pages and shell completion.
 
-Letterboxd has no public API, so `lbx` logs in and scrapes the site. It manages the
+Letterboxd has no public API, so `lbxd` logs in and scrapes the site. It manages the
 watchlist and diary, downloads the account's data export, and supplies data (profile
 digest, TMDB candidates with watched movies removed) for an agent that does the recommending.
 
@@ -12,24 +12,24 @@ digest, TMDB candidates with watched movies removed) for an agent that does the 
 
 ```bash
 uv tool install .
-lbx --version
+lbxd --version
 ```
 
 Python 3.12 or newer.
 
 ### Shell completion
 
-`lbx --install-completion` sets up tab completion of commands and options for your current shell. It
+`lbxd --install-completion` sets up tab completion of commands and options for your current shell. It
 edits your shell configuration, for example `~/.zshrc`. To add the script yourself, print it with
-`lbx --show-completion`. Completion works for `lbx` on your `PATH`, not for `uv run lbx`.
+`lbxd --show-completion`. Completion works for `lbxd` on your `PATH`, not for `uv run lbxd`.
 
 ### Agent skill
 
-`skills/lbx/` is a skill that teaches an agent to drive `lbx` from any project. For Claude Code,
+`skills/lbxd/` is a skill that teaches an agent to drive `lbxd` from any project. For Claude Code,
 link it into your skills directory from this checkout:
 
 ```bash
-ln -s "$PWD/skills/lbx" ~/.claude/skills/lbx
+ln -s "$PWD/skills/lbxd" ~/.claude/skills/lbxd
 ```
 
 Update the skill when commands, output fields or exit codes change.
@@ -38,12 +38,12 @@ Update the skill when commands, output fields or exit codes change.
 
 | Variable | Needed by |
 | --- | --- |
-| `LBX_USERNAME` | `watchlist`, `diary`, `export`, `profile`, `recommend-candidates` |
-| `LBX_PASSWORD` | same as above |
+| `LBXD_USERNAME` | `watchlist`, `diary`, `export`, `profile`, `recommend-candidates` |
+| `LBXD_PASSWORD` | same as above |
 | `TMDB_API_KEY` | `recommend-candidates` (a TMDB v3 API key or a v4 read access token) |
-| `LBX_RATE` | optional: sustained Letterboxd requests per second, default `1`, allowed `0.1` to `5` |
-| `LBX_BURST` | optional: requests allowed in a burst, default `4`, allowed `1` to `20` |
-| `LBX_MAX_WAIT` | optional: seconds to wait out a throttle cooldown, default `60`, allowed `0` to `3600` |
+| `LBXD_RATE` | optional: sustained Letterboxd requests per second, default `1`, allowed `0.1` to `5` |
+| `LBXD_BURST` | optional: requests allowed in a burst, default `4`, allowed `1` to `20` |
+| `LBXD_MAX_WAIT` | optional: seconds to wait out a throttle cooldown, default `60`, allowed `0` to `3600` |
 
 Credentials are read from the environment only, never from arguments or output. A missing
 variable exits with code 3 and a message naming it. `search` and `movie` need no credentials.
@@ -51,20 +51,20 @@ variable exits with code 3 and a message naming it. `search` and `movie` need no
 ## Commands
 
 Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd URL. Use
-`lbx search` first for free-text titles, then pass the chosen slug.
+`lbxd search` first for free-text titles, then pass the chosen slug.
 
 | Command | Result |
 | --- | --- |
-| `lbx search <query> [--page-size N] [--page-token T]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist list [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbx watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbx diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "entries": [...], "next_page_token"}` |
-| `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
-| `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
-| `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
-| `lbx recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
+| `lbxd search <query> [--page-size N] [--page-token T]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
+| `lbxd movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
+| `lbxd watchlist list [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
+| `lbxd watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
+| `lbxd watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
+| `lbxd diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "entries": [...], "next_page_token"}` |
+| `lbxd diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
+| `lbxd export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
+| `lbxd profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
+| `lbxd recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
 
 Every command prints one JSON object on one line. On success it is on stdout with `"status": "ok"`
 and stderr is empty; on failure see [Errors and exit codes](#errors-and-exit-codes). The global option
@@ -82,7 +82,7 @@ the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` 
 - A token is opaque: do not build, change or store it. Its format can change in any release.
 - A token belongs to the command, query and `--since` that produced it. `--page-size` may change
   between pages.
-- Items added or removed between two calls do not make other items repeat or disappear. If `lbx`
+- Items added or removed between two calls do not make other items repeat or disappear. If `lbxd`
   cannot find its place in the changed list, it refuses the token.
 - A refused token is exit 2, and the message says so: start again without the token.
 - `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
@@ -92,7 +92,7 @@ Each page is read again from the top of its list. `watchlist list` and `diary li
 and `recommend-candidates` asks TMDB again for every seed. One call with a larger `--page-size`
 therefore costs fewer requests than many small pages.
 
-A large list read from Letterboxd takes a while, because `lbx` sends about one request per second
+A large list read from Letterboxd takes a while, because `lbxd` sends about one request per second
 after the first few. A watchlist page of the site holds 28 movies, so with the default pacing the
 wait is about 15 seconds for `--page-size 500` and 30 seconds for 1000, plus login and network time. A
 late page of a long list takes as long as one read of everything up to it. An old `--since` date does
@@ -193,11 +193,11 @@ changed while the download was in flight.
 ## Rate limiting and backoff
 
 Letterboxd sits behind Cloudflare, which answers bursts with 403/429, a "Just a moment..."
-page or timeouts. `lbx` acts like one polite browser and never works around a block.
+page or timeouts. `lbxd` acts like one polite browser and never works around a block.
 
-- Pacing: every Letterboxd request goes through a token bucket (`LBX_RATE` requests per second
-  sustained, bursts of up to `LBX_BURST`, a little random jitter, at least 2 s between writes).
-  The state is kept in `pacing.json` in the cache directory and shared by all `lbx` processes
+- Pacing: every Letterboxd request goes through a token bucket (`LBXD_RATE` requests per second
+  sustained, bursts of up to `LBXD_BURST`, a little random jitter, at least 2 s between writes).
+  The state is kept in `pacing.json` in the cache directory and shared by all `lbxd` processes
   and accounts, so many short runs still add up to one polite client. TMDB requests are not paced.
 - Backoff: a 429, a 403 that is a Cloudflare block (a challenge, `cf-mitigated` or
   `Retry-After`; a plain 403 such as a private profile is not), a 503 with `cf-mitigated` or
@@ -206,9 +206,9 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
   strike up to 600 s. A longer `Retry-After` header wins (capped at 3600 s). While strikes
   remain the rate is halved; one strike is forgiven per 5 quiet minutes.
 - Waiting budget: `--max-wait SECONDS` (global option, before the command; default
-  `LBX_MAX_WAIT`, 60) limits only the time spent waiting out throttle cooldowns, including the
+  `LBXD_MAX_WAIT`, 60) limits only the time spent waiting out throttle cooldowns, including the
   wait before a retry. Ordinary pacing waits do not count, so a long `profile` run still
-  completes. If a cooldown is longer than the budget left, `lbx` exits 6 without sending
+  completes. If a cooldown is longer than the budget left, `lbxd` exits 6 without sending
   anything. `--max-wait 0` never waits out a cooldown.
 - Retries: page reads and watchlist add/remove are retried once after the cooldown, if it fits
   the budget. Login and `diary add` are never retried after a throttle signal or network
@@ -219,7 +219,7 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
   since the last login.
 - Exit 6 errors caused by a throttle signal or a refused wait carry
   `error.details.retry_after_seconds` (whole seconds): wait at least that long before the next
-  `lbx` call. A plain 403 (no Cloudflare block) and network failures without an active
+  `lbxd` call. A plain 403 (no Cloudflare block) and network failures without an active
   cooldown carry no hint (`details` is empty or holds only the status).
 - List cache: `watchlist list` and `diary list` reuse a per-account cache for 15 minutes.
   `watchlist add|remove` and `diary add` update it, so your own writes show up at once.
@@ -237,11 +237,11 @@ Failures print one JSON object to stderr and nothing to stdout.
 | Exit | `code` | Meaning |
 | --- | --- | --- |
 | 1 | `unexpected` | unexpected error |
-| 1 | `unknown_outcome` | the connection or the Letterboxd server failed during `diary add`: the entry may be saved, so read `lbx diary list --refresh` and retry only if it is missing |
+| 1 | `unknown_outcome` | the connection or the Letterboxd server failed during `diary add`: the entry may be saved, so read `lbxd diary list --refresh` and retry only if it is missing |
 | 2 | `usage` | wrong arguments or settings |
 | 3 | `auth` | missing credentials or a failed login |
 | 4 | `not_found` | no search results, or an unknown movie |
-| 5 | `upstream_changed` | expected markup or fields are missing; `lbx` needs a fix |
+| 5 | `upstream_changed` | expected markup or fields are missing; `lbxd` needs a fix |
 | 6 | `blocked` | blocked, rate-limited or a network failure |
 | 7 | `rejected` | Letterboxd rejected the action; `message` ends with its reason |
 
@@ -249,9 +249,9 @@ Failures print one JSON object to stderr and nothing to stdout.
 change. Read it, but let a program branch on `code`, because the wording can change in any release.
 
 `details` is always an object and can be empty. On exit 6 it has `retry_after_seconds` when the wait is
-known: whole seconds to wait before the next `lbx` call. Any other key is a debugging aid.
+known: whole seconds to wait before the next `lbxd` call. Any other key is a debugging aid.
 
-`LBX_DEBUG=1` adds the stack frames of an unexpected error (without messages) on stderr before
+`LBXD_DEBUG=1` adds the stack frames of an unexpected error (without messages) on stderr before
 the error object.
 
 ## Stability
@@ -263,7 +263,7 @@ what you do not know.
 
 ## Caches
 
-Under `platformdirs.user_cache_dir("lbx")`:
+Under `platformdirs.user_cache_dir("lbxd")`:
 
 - `accounts/<username>-<hash>/session.json`: login cookies (mode 0600), reused until the session expires
 - `accounts/<username>-<hash>/export/`: extracted export CSVs and `meta.json` (download time, `stale` flag)
@@ -273,7 +273,7 @@ Under `platformdirs.user_cache_dir("lbx")`:
 
 The export is reused for 24 hours. A successful watchlist or diary write marks it stale, so
 the next `profile` or `recommend-candidates` re-downloads it. Changes made on the Letterboxd
-website are not noticed: run `lbx export --force` after them.
+website are not noticed: run `lbxd export --force` after them.
 
 ## Development
 
@@ -305,10 +305,10 @@ TMDB to catch markup changes; it is skipped by default and selected with `-m liv
 uv run pytest -m live
 
 # add credentialed checks (login, watchlist/diary page 1) and TMDB checks
-LBX_USERNAME=... LBX_PASSWORD=... TMDB_API_KEY=... uv run pytest -m live
+LBXD_USERNAME=... LBXD_PASSWORD=... TMDB_API_KEY=... uv run pytest -m live
 
 # also run the write check: adds a movie to the watchlist and removes it again
-LBX_LIVE_WRITE=1 LBX_USERNAME=... LBX_PASSWORD=... uv run pytest -m live
+LBXD_LIVE_WRITE=1 LBXD_USERNAME=... LBXD_PASSWORD=... uv run pytest -m live
 ```
 
 The credentialed check asserts the parsed watchlist and diary have the expected types and
@@ -317,7 +317,7 @@ watchlist/diary fixtures were written by hand and still need real, sanitized cap
 
 The live suite is paced too: one login per run and one shared pacing state, so a run sends
 far fewer requests than the commands would. Run it rarely; if a run reports a block, wait
-a few minutes (the live tests do not print `retry_after_seconds`; `lbx` commands do) before
+a few minutes (the live tests do not print `retry_after_seconds`; `lbxd` commands do) before
 trying again.
 
 Checks that need unset variables skip cleanly. The write check removes its movie in

@@ -1,8 +1,8 @@
-"""Write smoke check: watchlist add then remove. Needs LBX_LIVE_WRITE=1 and credentials.
+"""Write smoke check: watchlist add then remove. Needs LBXD_LIVE_WRITE=1 and credentials.
 
 Diary add is never exercised here because it creates a real diary entry.
 
-State is verified twice: through `lbx`'s watchlist parser and through a raw scan of the
+State is verified twice: through `lbxd`'s watchlist parser and through a raw scan of the
 page HTML that shares no code with it, so a parser regression can neither hide a leftover
 movie nor pass the restoration check by itself.
 """
@@ -13,7 +13,7 @@ from urllib.parse import quote
 
 import pytest
 
-from lbx.letterboxd.parsers import parse_watchlist_page
+from lbxd.letterboxd.parsers import parse_watchlist_page
 
 CANDIDATES = ["seven-samurai", "ikiru", "rashomon", "stalker", "persona", "playtime"]
 _SLUG_ATTR = re.compile(r"""data-item-slug=["']([^"']+)["']""")
@@ -53,8 +53,8 @@ def watchlist_slot(authed_client):
 
     Nothing is written unless the start-state scan was complete, so the teardown can only
     ever remove the slug this test added."""
-    if os.environ.get("LBX_LIVE_WRITE") != "1":
-        pytest.skip("LBX_LIVE_WRITE=1 not set")
+    if os.environ.get("LBXD_LIVE_WRITE") != "1":
+        pytest.skip("LBXD_LIVE_WRITE=1 not set")
     start, parsed, complete = watchlist_state(authed_client)
     if not complete:
         pytest.skip("watchlist scan incomplete: refusing to write against an unknown state")
