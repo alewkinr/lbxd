@@ -81,10 +81,8 @@ Do not use `--refresh` after a successful change with `lbx`. The list already sh
    lbx watchlist remove yojimbo
    ```
 
-4. Look at `status`:
-
-   - `added`: Letterboxd accepted the change. The movie is now on the watchlist.
-   - `removed`: Letterboxd accepted the change. The movie is not on the watchlist now.
+4. Look at `status`. The value `ok` means that Letterboxd accepted the change.
+   If the command fails, `status` is `error`. Refer to the section "Errors".
 
 5. Tell the user the result.
 
@@ -110,7 +108,7 @@ Thus, make sure that the data is correct before you run the command.
    lbx diary add ran --date 2026-12-20 --rating 4.5 --liked
    ```
 
-5. Look at `status`. The value `logged` means that Letterboxd saved the new diary entry.
+5. Look at `status`. The value `ok` means that Letterboxd saved the new diary entry.
    If the command fails, `status` is `error`. Refer to the section "Errors".
 6. Tell the user the movie, the date and the rating.
 

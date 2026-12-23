@@ -10,9 +10,6 @@ from typing import Any, NoReturn
 
 class Status(StrEnum):
     OK = "ok"
-    ADDED = "added"
-    REMOVED = "removed"
-    LOGGED = "logged"
     ERROR = "error"
 
 
@@ -75,11 +72,9 @@ def _write(stream: Any, body: dict[str, Any]) -> None:
     stream.flush()
 
 
-def emit(status: Status, payload: dict[str, Any] | None = None) -> None:
+def emit(payload: dict[str, Any]) -> None:
     """Print a success response as a single JSON object on stdout."""
-    if status is Status.ERROR:
-        raise ValueError("use fail() for errors")
-    body = {"status": status.value, **(payload or {})}
+    body = {"status": Status.OK.value, **payload}
     _write(sys.stdout, body)
 
 

@@ -17,7 +17,7 @@ from lbx.exportread import watchlist_offline
 from lbx.letterboxd import LetterboxdClient, cooldown_details
 from lbx.letterboxd.pacing import Budget
 from lbx.moviecache import MovieCache
-from lbx.output import BlockedError, LbxError, Status, UsageError, emit, fail
+from lbx.output import BlockedError, LbxError, UsageError, emit, fail
 from lbx.profile import DEFAULT_CANDIDATE_LIMIT, build_profile, recommend_candidates
 from lbx.tmdb import TmdbClient
 
@@ -92,7 +92,7 @@ def movie(
 ) -> None:
     """Show a movie."""
     found = make_client().get_movie(target)
-    emit(Status.OK, {"movie": found.to_dict(include_tmdb=tmdb)})
+    emit({"movie": found.to_dict(include_tmdb=tmdb)})
 
 
 @app.command()
@@ -104,7 +104,7 @@ def search(
 ) -> None:
     """Search movies by title."""
     movies = make_client().search(query, limit)
-    emit(Status.OK, {"movies": [m.to_dict() for m in movies]})
+    emit({"movies": [m.to_dict() for m in movies]})
 
 
 REFRESH_OPTION = typer.Option(
@@ -127,7 +127,6 @@ def watchlist_list(
     read = client.watchlist_read(limit, refresh, watchlist_offline(client))
     movies, truncated = _page(read.items, limit)
     emit(
-        Status.OK,
         {
             "movies": [m.to_dict() for m in movies],
             "truncated": truncated,
@@ -139,14 +138,14 @@ def watchlist_list(
 def watchlist_add(target: str = MOVIE_ARGUMENT) -> None:
     """Add a movie to the watchlist."""
     found = make_client(authenticated=True).watchlist_add(target)
-    emit(Status.ADDED, {"movie": found.to_dict()})
+    emit({"movie": found.to_dict()})
 
 
 @watchlist_app.command("remove")
 def watchlist_remove(target: str = MOVIE_ARGUMENT) -> None:
     """Remove a movie from the watchlist."""
     found = make_client(authenticated=True).watchlist_remove(target)
-    emit(Status.REMOVED, {"movie": found.to_dict()})
+    emit({"movie": found.to_dict()})
 
 
 diary_app = typer.Typer(help="Read and write the diary.", no_args_is_help=False)
@@ -165,7 +164,6 @@ def diary_list(
     read = make_client(authenticated=True).diary_read(since, limit, refresh)
     entries, truncated = _page(read.items, limit)
     emit(
-        Status.OK,
         {
             "entries": [e.to_dict() for e in entries],
             "truncated": truncated,
@@ -183,7 +181,7 @@ def diary_add(
 ) -> None:
     """Log a movie in the diary."""
     entry = make_client(authenticated=True).diary_add(target, date, rating, liked, rewatch)
-    emit(Status.LOGGED, entry.to_dict())
+    emit(entry.to_dict())
 
 
 @app.command("export")
@@ -191,7 +189,7 @@ def export_command(
     force: bool = typer.Option(False, "--force", help="Download even if the cache is fresh."),
 ) -> None:
     """Download the account's data export (cached for 24 h)."""
-    emit(Status.OK, dict(make_client(authenticated=True).ensure_export(force)))
+    emit(dict(make_client(authenticated=True).ensure_export(force)))
 
 
 def make_movie_cache(client: LetterboxdClient) -> MovieCache:
@@ -228,7 +226,7 @@ def profile() -> None:
     """Taste digest from the account's export (first run can take minutes)."""
     with _export_and_movies() as (data, movies):
         digest = build_profile(data, movies)
-    emit(Status.OK, digest)
+    emit(digest)
 
 
 @app.command("recommend-candidates")
@@ -241,7 +239,7 @@ def recommend_candidates_command(
     tmdb = make_tmdb()  # fail on a missing key before the long export work
     with _export_and_movies() as (data, movies):
         candidates = recommend_candidates(data, tmdb, movies, limit)
-    emit(Status.OK, {"candidates": candidates})
+    emit({"candidates": candidates})
 
 
 def _print_frames(exc: BaseException) -> None:

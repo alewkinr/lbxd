@@ -288,7 +288,7 @@ def test_cli_list(monkeypatch, tmp_path, capsys):
     assert out["status"] == "ok" and out["movies"][0]["slug"] == "stalker"
 
 
-def test_cli_add_and_remove_status(monkeypatch, tmp_path, capsys):
+def test_cli_add_and_remove(monkeypatch, tmp_path, capsys):
     client, _ = make_client(
         tmp_path,
         base_routes(
@@ -301,9 +301,10 @@ def test_cli_add_and_remove_status(monkeypatch, tmp_path, capsys):
     _patch(monkeypatch, client)
     main(["watchlist", "add", "seven-samurai"])
     added = json.loads(capsys.readouterr().out)
-    assert added["status"] == "added" and added["movie"]["slug"] == "seven-samurai"
+    assert added["status"] == "ok" and added["movie"]["slug"] == "seven-samurai"
     main(["watchlist", "remove", "seven-samurai"])
-    assert json.loads(capsys.readouterr().out)["status"] == "removed"
+    removed = json.loads(capsys.readouterr().out)
+    assert removed["status"] == "ok" and removed["movie"]["slug"] == "seven-samurai"
 
 
 def test_cli_rejection_exit_7(monkeypatch, tmp_path, capsys):

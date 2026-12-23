@@ -12,8 +12,7 @@ set in the environment. Full command reference: `README.md`.
 - Search before writing. `lbx search "<title>"`, pick the right movie yourself, then pass its
   `slug` to `watchlist add|remove` and `diary add`. Never guess a slug from a title.
 - Identify movies by `slug` (or Letterboxd URL). Output always carries `slug`.
-- Check `status`: `ok` (read), `added`, `removed`, `logged`, `error`. Confirm a write by its
-  status, not by assuming success.
+- Check `status`: `ok` or `error`. Confirm a write by its status, not by assuming success.
 - Handle exit codes: 2 fix the arguments; 3 credentials missing or wrong, stop and tell the
   user; 4 not found, search again; 5 Letterboxd markup changed, report it, do not retry;
   6 blocked or rate-limited, wait `error.details.retry_after_seconds` (when present) before

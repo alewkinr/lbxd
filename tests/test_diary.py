@@ -433,12 +433,12 @@ def test_cli_list(monkeypatch, tmp_path, capsys):
     assert out["entries"][0]["rating"] == 4.5 and len(out["entries"]) == 1
 
 
-def test_cli_add_logged(monkeypatch, tmp_path, capsys):
+def test_cli_add(monkeypatch, tmp_path, capsys):
     client, session = make_client(tmp_path)
     _patch(monkeypatch, client)
     main(["diary", "add", "seven-samurai", "--date", "2024-05-12", "--rating", "4.5", "--liked"])
     out = json.loads(capsys.readouterr().out)
-    assert out["status"] == "logged"
+    assert out["status"] == "ok"
     assert out["movie"]["slug"] == "seven-samurai"
     assert (out["watched_on"], out["rating"], out["liked"], out["rewatch"]) == (
         "2024-05-12",

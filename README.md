@@ -52,10 +52,10 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
 | `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
 | `lbx watchlist list [--limit N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
-| `lbx watchlist add <slug\|url>` | `{"status": "added", "movie": Movie}` |
-| `lbx watchlist remove <slug\|url>` | `{"status": "removed", "movie": Movie}` |
+| `lbx watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
+| `lbx watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
 | `lbx diary list [--since YYYY-MM-DD] [--limit N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
-| `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "logged", ...}` |
+| `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
 | `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
 | `lbx recommend-candidates [--limit N]` | `{"status": "ok", "candidates": [...]}` |
@@ -90,7 +90,7 @@ Diary add (`--date` defaults to today, `--rating` is 0 to 5 in steps of 0.5; the
 always empty):
 
 ```json
-{"status": "logged", "movie": {"slug": "seven-samurai", "...": "..."},
+{"status": "ok", "movie": {"slug": "seven-samurai", "...": "..."},
  "watched_on": "2026-12-17", "rating": 4.5, "liked": true, "rewatch": false}
 ```
 
@@ -173,7 +173,7 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
 
 ## Status values
 
-`ok` (a read succeeded), `added`, `removed`, `logged`, `error`.
+`ok` (the command succeeded, a read or a write) or `error`. The exit code says the same.
 
 ## Errors and exit codes
 
