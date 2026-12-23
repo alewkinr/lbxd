@@ -385,17 +385,21 @@ class LetterboxdClient(LetterboxdSession):
             raise UpstreamChangedError("Diary sidebar markup changed: movie LID not found")
         try:
             self._save_diary_entry(found.slug, movie_lid, watched_on, rating, liked, rewatch)
-        except RequestException as exc:
-            # the request may have reached Letterboxd before the connection failed: a
-            # blind retry could log the film twice (exit 1, not the retryable exit 6)
+        except (RequestException, UnknownOutcomeError) as exc:
+            # Letterboxd may have saved the entry before the connection or its server failed:
+            # a blind retry could log the movie twice (exit 1, not the retryable exit 6)
             self._mark_export_stale()  # the history may have changed
             self._cache_update(listcache.DIARY, ListCache.drop)
             self._cache_update(listcache.WATCHLIST, ListCache.drop)  # logging may unlist it
+            if isinstance(exc, UnknownOutcomeError):
+                reason, details = exc.message, exc.details
+            else:
+                reason, details = "The connection failed", {"error": type(exc).__name__}
             raise UnknownOutcomeError(
-                f"Diary entry for '{found.slug}' may or may not have been saved "
-                "(network failure while submitting); check `lbx diary list --refresh` "
-                "before retrying",
-                {"slug": found.slug, "error": type(exc).__name__},
+                f"{reason}, so the diary entry for '{found.slug}' may or may not be saved. "
+                "Read the fresh diary with `lbx diary list --refresh`, and add the entry again "
+                "only if it is missing",
+                {"slug": found.slug, **details},
             ) from exc
         self._mark_export_stale()
         # logging a movie can also take it off the watchlist

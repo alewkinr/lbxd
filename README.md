@@ -225,7 +225,7 @@ Failures print one JSON object to stderr and nothing to stdout.
 | Exit | `code` | Meaning |
 | --- | --- | --- |
 | 1 | `unexpected` | unexpected error |
-| 1 | `unknown_outcome` | `diary add` lost its connection: the entry may have been saved, so check `lbx diary list --refresh` before retrying |
+| 1 | `unknown_outcome` | the connection or the Letterboxd server failed during `diary add`: the entry may be saved, so read `lbx diary list --refresh` and retry only if it is missing |
 | 2 | `usage` | wrong arguments or settings |
 | 3 | `auth` | missing credentials or a failed login |
 | 4 | `not_found` | no search results, or an unknown movie |

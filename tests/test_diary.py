@@ -516,6 +516,27 @@ def test_timeout_after_submitting_is_not_a_retryable_exit_6(tmp_path, monkeypatc
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
 
 
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_server_error_after_submitting_is_an_unknown_outcome(tmp_path, status):
+    from lbx.output import UnknownOutcomeError
+
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): FakeResponse(status, "oops")})
+    with pytest.raises(UnknownOutcomeError) as exc:
+        client.diary_add("seven-samurai")
+    assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
+    assert f"HTTP {status}" in exc.value.message
+    assert "lbx diary list --refresh" in exc.value.message
+    assert session.count("POST", SAVE_URL) == 1  # no automatic retry
+
+
+def test_throttled_503_on_add_stays_blocked(tmp_path):
+    challenge = FakeResponse(503, "", headers={"cf-mitigated": "challenge"})
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): challenge})
+    with pytest.raises(BlockedError):
+        client.diary_add("seven-samurai")
+    assert session.count("POST", SAVE_URL) == 1
+
+
 def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, tmp_path, capsys):
     from curl_cffi.requests.exceptions import Timeout
 

@@ -29,6 +29,7 @@ from lbx.output import (
     LbxError,
     NotFoundError,
     RejectedError,
+    UnknownOutcomeError,
     UpstreamChangedError,
 )
 
@@ -230,7 +231,8 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
     """Classify a site-API write response and return its JSON body.
 
     The browser client accepts 200, 400 and 404 JSON answers; a 200 can still carry
-    `messages` of type `Error`, which the page treats as a failed save."""
+    `messages` of type `Error`, which the page treats as a failed save. A server error
+    does not tell whether the write was applied."""
     reject_redirect(res, what)
     is_json = content_type(res).startswith("application/json")
     if res.status_code in (400, 404) and is_json:
@@ -238,6 +240,10 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
         raise RejectedError(
             _with_reason(f"Letterboxd rejected {what}", _api_messages(body)),
             {"status_code": res.status_code},
+        )
+    if res.status_code >= 500:
+        raise UnknownOutcomeError(
+            f"Letterboxd returned HTTP {res.status_code}", {"status_code": res.status_code}
         )
     classify_status(res, what=what)
     if not is_json:

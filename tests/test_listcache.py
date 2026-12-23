@@ -269,13 +269,15 @@ def test_diary_add_clears_both_caches(tmp_path, clock):
     assert sends(session, lambda: client.diary_read(None, 10))
 
 
-def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock):
+@pytest.mark.parametrize("failure", ["timeout", "server error"])
+def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock, failure):
     from curl_cffi.requests.exceptions import Timeout
 
     def timeout(_session):
         raise Timeout("timed out")
 
-    client, session = make_client(tmp_path, {("POST", SAVE_URL): timeout})
+    answer = timeout if failure == "timeout" else FakeResponse(500, "oops")
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): answer})
     client.watchlist_read(10)
     client.diary_read(None, 10)
     with pytest.raises(LbxError) as exc:
