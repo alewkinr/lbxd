@@ -301,27 +301,27 @@ def test_lock_failure_is_also_swallowed(tmp_path, clock, monkeypatch):
 # --- CLI output --------------------------------------------------------------------
 
 
-def test_cli_lists_report_source_and_as_of_and_accept_refresh(tmp_path, clock, monkeypatch, capsys):
+def test_cli_lists_use_the_cache_and_accept_refresh(tmp_path, clock, monkeypatch, capsys):
     client, session = make_client(tmp_path)
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-    main(["watchlist", "list"])
-    live = json.loads(capsys.readouterr().out)
-    assert live["source"] == "live" and live["as_of"] == listcache.iso(T0)
-    main(["watchlist", "list"])
-    cached = json.loads(capsys.readouterr().out)
-    assert cached["source"] == "cache" and cached["as_of"] == live["as_of"]
-    assert cached["movies"] == live["movies"] and cached["truncated"] is False
-    main(["watchlist", "list", "--refresh"])
-    assert json.loads(capsys.readouterr().out)["source"] == "live"
 
-    main(["diary", "list", "--limit", "2"])
-    first = json.loads(capsys.readouterr().out)
-    assert first["source"] == "live" and first["truncated"] is True
-    main(["diary", "list", "--limit", "2"])
-    second = json.loads(capsys.readouterr().out)
-    assert second["source"] == "cache" and second["entries"] == first["entries"]
-    main(["diary", "list", "--refresh", "--limit", "2"])
-    assert json.loads(capsys.readouterr().out)["source"] == "live"
+    def output(*args):
+        main(list(args))
+        return json.loads(capsys.readouterr().out)
+
+    live = output("watchlist", "list")
+    assert set(live) == {"status", "movies", "truncated"} and live["truncated"] is False
+    assert output("watchlist", "list") == live
+    assert session.count("GET", WL1) == 1  # the second read came from the cache
+    assert output("watchlist", "list", "--refresh") == live
+    assert session.count("GET", WL1) == 2
+
+    first = output("diary", "list", "--limit", "2")
+    assert set(first) == {"status", "entries", "truncated"} and first["truncated"] is True
+    assert output("diary", "list", "--limit", "2") == first
+    assert session.count("GET", DI1) == 1
+    assert output("diary", "list", "--refresh", "--limit", "2") == first
+    assert session.count("GET", DI1) == 2
 
 
 def test_a_corrupt_cache_is_repaired_by_the_next_live_read(tmp_path, clock):

@@ -36,9 +36,8 @@ set in the environment. Full command reference: `README.md`.
   parallel calls only queue up and trip Cloudflare sooner.
 - On exit 6, wait at least `error.details.retry_after_seconds` before the next `lbx` call.
   Never loop on it. `--max-wait 0` makes `lbx` fail fast instead of waiting out a cooldown.
-- Prefer cached reads. `watchlist list` and `diary list` report `source` (`live`, `cache`,
-  `export`) and `as_of`; use `--refresh` only when fresh data matters (for example after a
-  change made on the website).
+- Prefer cached reads. Use `--refresh` on `watchlist list` and `diary list` only when fresh
+  data matters (for example after a change made on the website).
 - Never loop on login failures (exit 3, or exit 6 with a login-limit wait). Repeated logins
   get the IP flagged; stop and tell the user.
 - You do the recommending. `lbx` only supplies ratings, history and unwatched candidates.

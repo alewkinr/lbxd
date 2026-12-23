@@ -51,10 +51,10 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | --- | --- |
 | `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
 | `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist list [--limit N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool, "source", "as_of"}` |
+| `lbx watchlist list [--limit N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
 | `lbx watchlist add <slug\|url>` | `{"status": "added", "movie": Movie}` |
 | `lbx watchlist remove <slug\|url>` | `{"status": "removed", "movie": Movie}` |
-| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool, "source", "as_of"}` |
+| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
 | `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "logged", ...}` |
 | `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
@@ -73,14 +73,11 @@ Movie record:
 `watchlist list` and `diary list` return at most `--limit` items (default 100);
 `"truncated": true` means more exist.
 
-`source` says where the list came from: `"live"` (read from Letterboxd now), `"cache"`
-(the 15-minute list cache) or `"export"` (a watchlist built from the downloaded export, with
-no Letterboxd request). `as_of` is the UTC time of that data: the read time for `live`, the
-original read time for `cache`, the export download time for `export`. `--refresh` skips the
-cache and the export and always reads from Letterboxd. Movies from an `export` read carry only
-`slug`, `title`, `year` and `url` (`directors` is empty and `letterboxd_id` is null), and such
-a read is not stored in the list cache; use `--refresh` when `letterboxd_id` matters
-(the live watchlist read does not provide `directors` either).
+A list can come from saved data: the 15-minute list cache or, for the watchlist, the downloaded
+export (up to 24 hours old). The output does not say which. `--refresh` skips both and always
+reads from Letterboxd. Watchlist movies served from the export carry only `slug`, `title`,
+`year` and `url` (`directors` is empty and `letterboxd_id` is null); use `--refresh` when
+`letterboxd_id` matters (the live watchlist read does not provide `directors` either).
 
 Diary list entry (`rating` is 0.5 to 5.0 or `null`):
 

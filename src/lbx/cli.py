@@ -131,8 +131,6 @@ def watchlist_list(
         {
             "movies": [m.to_dict() for m in movies],
             "truncated": truncated,
-            "source": read.source,
-            "as_of": read.as_of,
         },
     )
 
@@ -171,8 +169,6 @@ def diary_list(
         {
             "entries": [e.to_dict() for e in entries],
             "truncated": truncated,
-            "source": read.source,
-            "as_of": read.as_of,
         },
     )
 
