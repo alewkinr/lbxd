@@ -76,9 +76,11 @@ def make_client(*, authenticated: bool = False) -> LetterboxdClient:
     return LetterboxdClient(budget=budget)
 
 
-def _page[T](items: Sequence[T], limit: int) -> tuple[list[T], bool]:
-    """`items` was fetched with `limit + 1`: the first `limit` and whether more existed."""
-    return list(items[:limit]), len(items) > limit
+def _page[T](items: Sequence[T], page: int, limit: int) -> tuple[list[T], bool]:
+    """Page `page` of `limit` items and whether more follow it. `items` was read from the top
+    of the list with one item past the end of the page."""
+    end = page * limit
+    return list(items[end - limit : end]), len(items) > end
 
 
 # The positional argument is named `target` in Python (it would shadow the `movie` command).
@@ -107,6 +109,7 @@ def search(
     emit({"movies": [m.to_dict() for m in movies]})
 
 
+PAGE_OPTION = typer.Option(1, "--page", min=1, help="Page to show; --limit is the page size.")
 REFRESH_OPTION = typer.Option(
     False, "--refresh", help="Skip the 15-minute list cache and read from Letterboxd."
 )
@@ -118,20 +121,16 @@ app.add_typer(watchlist_app, name="watchlist")
 @watchlist_app.command("list")
 def watchlist_list(
     limit: int = typer.Option(
-        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of movies."
+        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of movies per page."
     ),
+    page: int = PAGE_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:
-    """List the watchlist (`truncated` is true when more movies exist)."""
+    """List the watchlist (`truncated` is true when more movies follow this page)."""
     client = make_client(authenticated=True)
-    read = client.watchlist_read(limit, refresh, watchlist_offline(client))
-    movies, truncated = _page(read.items, limit)
-    emit(
-        {
-            "movies": [m.to_dict() for m in movies],
-            "truncated": truncated,
-        },
-    )
+    read = client.watchlist_read(page * limit, refresh, watchlist_offline(client))
+    movies, truncated = _page(read.items, page, limit)
+    emit({"movies": [m.to_dict() for m in movies], "truncated": truncated})
 
 
 @watchlist_app.command("add")
@@ -156,19 +155,15 @@ app.add_typer(diary_app, name="diary")
 def diary_list(
     since: str | None = typer.Option(None, "--since", help="Only entries on/after YYYY-MM-DD."),
     limit: int = typer.Option(
-        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of entries."
+        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of entries per page."
     ),
+    page: int = PAGE_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:
-    """List diary entries, newest first (`truncated` is true when more exist)."""
-    read = make_client(authenticated=True).diary_read(since, limit, refresh)
-    entries, truncated = _page(read.items, limit)
-    emit(
-        {
-            "entries": [e.to_dict() for e in entries],
-            "truncated": truncated,
-        },
-    )
+    """List diary entries, newest first (`truncated` is true when more follow this page)."""
+    read = make_client(authenticated=True).diary_read(since, page * limit, refresh)
+    entries, truncated = _page(read.items, page, limit)
+    emit({"entries": [e.to_dict() for e in entries], "truncated": truncated})
 
 
 @diary_app.command("add")

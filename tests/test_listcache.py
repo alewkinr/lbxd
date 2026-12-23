@@ -530,3 +530,38 @@ def test_an_oversized_integer_rating_does_not_decode():
     entry["rating"] = 10**400
     with pytest.raises((TypeError, ValueError)):
         DiaryEntry.from_dict(entry)
+
+
+def test_cli_watchlist_pages_cover_the_list_once(tmp_path, clock, monkeypatch, capsys):
+    client, session = make_client(tmp_path)  # 3 movies on 2 site pages
+    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
+
+    def page(number, limit="2"):
+        main(["watchlist", "list", "--page", number, "--limit", limit])
+        out = json.loads(capsys.readouterr().out)
+        return [m["slug"] for m in out["movies"]], out["truncated"]
+
+    first, more = page("1")
+    assert len(first) == 2 and more is True
+    second, more = page("2")
+    assert len(second) == 1 and more is False
+    main(["watchlist", "list"])
+    whole = [m["slug"] for m in json.loads(capsys.readouterr().out)["movies"]]
+    assert first + second == whole
+    assert page("3") == ([], False)  # past the end: empty, not an error
+    assert page("3", "1") == (whole[2:], False)  # an exactly full last page
+    calls = session.count("GET", WL1)
+    assert page("1") == (first, True) and session.count("GET", WL1) == calls  # from the cache
+
+
+def test_cli_diary_page_respects_since(tmp_path, clock, monkeypatch, capsys):
+    client, _ = make_client(tmp_path)
+    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
+    args = ["diary", "list", "--since", "2024-04-30", "--limit", "1", "--page"]
+    main([*args, "1"])
+    first = json.loads(capsys.readouterr().out)
+    main([*args, "2"])
+    second = json.loads(capsys.readouterr().out)
+    assert [e["movie"]["slug"] for e in first["entries"]] == ["seven-samurai"]
+    assert [e["movie"]["slug"] for e in second["entries"]] == ["ran"]
+    assert first["truncated"] is True and second["truncated"] is False

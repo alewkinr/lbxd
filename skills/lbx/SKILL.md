@@ -58,8 +58,17 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
    lbx diary list --since 2026-12-01
    ```
 
-2. Look at `truncated`. If it is `true`, there are more items.
-   To get more items, increase `--limit`. The default is 100.
+2. Look at `truncated`. If it is `true`, there are more items after this page.
+   To get the next page, use `--page` with the same `--limit`:
+
+   ```bash
+   lbx watchlist list --limit 50 --page 2
+   ```
+
+   The default for `--limit` is 100. If you must have the full list, use a large `--limit`
+   and one command. This sends fewer requests than many small pages.
+3. If the list changes while you read the pages, start again at page 1.
+   If you do not, you can miss an item or see an item two times.
 
 `lbx` can use saved data for these lists. The data can be some minutes old, or older.
 Add `--refresh` to read the data from Letterboxd again. Use it only in these conditions:

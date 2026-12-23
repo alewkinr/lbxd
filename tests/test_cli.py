@@ -98,9 +98,11 @@ def test_login_failure_exit_3_through_a_command(clean_env, monkeypatch, capsys):
         ["watchlist", "list", "--limit", "0"],
         ["diary", "list", "--limit", "0"],
         ["recommend-candidates", "--limit", "0"],
+        ["watchlist", "list", "--page", "0"],
+        ["diary", "list", "--page", "0"],
     ],
 )
-def test_limit_zero_is_usage_error(args, capsys):
+def test_limit_or_page_zero_is_usage_error(args, capsys):
     code, out, err = run(args, capsys)
     assert code == 2 and out == ""
     assert json.loads(err)["error"]["code"] == "usage"

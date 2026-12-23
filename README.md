@@ -51,10 +51,10 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | --- | --- |
 | `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
 | `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist list [--limit N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
+| `lbx watchlist list [--limit N] [--page N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
 | `lbx watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
 | `lbx watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
+| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--page N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
 | `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
 | `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
@@ -70,8 +70,12 @@ Movie record:
 
 `tmdb_id` appears only for `lbx movie --tmdb`.
 
-`watchlist list` and `diary list` return at most `--limit` items (default 100);
-`"truncated": true` means more exist.
+`watchlist list` and `diary list` return one page of at most `--limit` items (default 100).
+`"truncated": true` means more items follow; ask for them with `--page 2` and the same
+`--limit`. A page past the end is empty. Page numbers count from the top of the list as it is
+now: if an item is added or removed between two calls, later pages shift by one, so start again
+at page 1. Pages the 15-minute list cache does not cover are read from Letterboxd from the top
+of the list, so one call with a larger `--limit` costs fewer requests than many small pages.
 
 A list can come from saved data: the 15-minute list cache or, for the watchlist, the downloaded
 export (up to 24 hours old). The output does not say which. `--refresh` skips both and always
