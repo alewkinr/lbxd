@@ -10,25 +10,17 @@ from lbx.output import (
     LbxError,
     NotFoundError,
     RejectedError,
-    Status,
     UpstreamChangedError,
     UsageError,
 )
 
 
-@pytest.mark.parametrize("status", [s for s in Status if s is not Status.ERROR])
-def test_emit_has_valid_status(status, capsys):
-    output.emit(status, {"movies": []})
+def test_emit_reports_ok(capsys):
+    output.emit({"movies": []})
     out = capsys.readouterr()
     body = json.loads(out.out)
-    assert body["status"] == status.value
-    assert body["movies"] == []
+    assert body == {"status": "ok", "movies": []}
     assert out.err == ""
-
-
-def test_emit_rejects_error_status():
-    with pytest.raises(ValueError):
-        output.emit(Status.ERROR)
 
 
 @pytest.mark.parametrize(
@@ -118,6 +110,6 @@ def test_emit_falls_back_to_ascii_when_stream_cannot_encode(monkeypatch):
     raw = io.BytesIO()
     stream = io.TextIOWrapper(raw, encoding="ascii")
     monkeypatch.setattr("sys.stdout", stream)
-    output.emit(output.Status.OK, {"title": "Amélie"})
+    output.emit({"title": "Amélie"})
     stream.flush()
     assert json.loads(raw.getvalue().decode("ascii"))["title"] == "Amélie"

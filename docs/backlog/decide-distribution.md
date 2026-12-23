@@ -8,5 +8,9 @@ Today `lbx` runs from a checkout with `uv run`. An agent on another machine need
 The options are `uv tool install git+https://github.com/alewkinr/lbx` (works while the repo is private
 only with GitHub auth) or publishing to PyPI.
 
-Unknown that settles it: whether the repo goes public, and whether the PyPI name `lbx` is free. If only
-your own machines use it, the git install is enough and this can drop to a README note.
+The PyPI name `lbx` is taken by an unrelated project (checked 2026-12-23), so PyPI needs another
+distribution name; the command can stay `lbx`. That project also installs under the name `lbx`, so
+`uv tool install lbx` gets the wrong program.
+
+Unknown that settles it: whether the repo goes public. If only your own machines use it, the git install
+is enough and this can drop to a README note.

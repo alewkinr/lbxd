@@ -36,7 +36,7 @@ class TmdbClient:
         res = self.session.get(f"{API_URL}{path}", params=query, headers=headers)
         code = res.status_code
         if code == 401:
-            raise AuthError("TMDB rejected the API key", {"status_code": code})
+            raise AuthError("TMDB rejected the API key; check TMDB_API_KEY", {"status_code": code})
         if code == 404:
             raise NotFoundError(f"TMDB returned 404 for {path}", {"status_code": code})
         if code in (403, 429):

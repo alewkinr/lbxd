@@ -40,7 +40,7 @@ from lbx.letterboxd.session import (
     sidebar_logged_out,
 )
 from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
-from lbx.listcache import ListCache, ListRead
+from lbx.listcache import ListCache
 from lbx.models import DiaryEntry, Movie
 from lbx.output import (
     AuthError,
@@ -48,6 +48,7 @@ from lbx.output import (
     LbxError,
     NotFoundError,
     RejectedError,
+    UnknownOutcomeError,
     UpstreamChangedError,
     UsageError,
 )
@@ -108,8 +109,8 @@ class LetterboxdClient(LetterboxdSession):
         reject_challenge(res, f"movie '{slug}'")
         return parse_movie_page(res.text)
 
-    def search(self, query: str, limit: int | None = None) -> list[Movie]:
-        """Search movies by free text; raises NotFoundError when nothing matches."""
+    def search(self, query: str) -> list[Movie]:
+        """The first results page of a search; raises NotFoundError when nothing matches."""
         res = self._send(
             "GET",
             f"{BASE_URL}/s/search/{quote(query.strip(), safe='')}/?adult",
@@ -121,7 +122,7 @@ class LetterboxdClient(LetterboxdSession):
         movies = parse_search_results(res.text)
         if not movies:
             raise NotFoundError(f"No movies found for '{query}'", {"query": query})
-        return movies[:limit] if limit else movies
+        return movies
 
     # watchlist
 
@@ -160,7 +161,7 @@ class LetterboxdClient(LetterboxdSession):
         since: str | None,
         refresh: bool,
         offline: Callable[[float | None], tuple[list[T], float] | None] | None = None,
-    ) -> ListRead[T]:
+    ) -> list[T]:
         """Up to `limit + 1` items, from the list cache when it can serve them."""
         want = limit + 1
         cache = self._list_cache(name)
@@ -185,10 +186,10 @@ class LetterboxdClient(LetterboxdSession):
                 # the cached list is older than the export: a later write must not
                 # patch it and bring back a view without the movies the export showed
                 self._cache_update(name, lambda c: c.drop_if_older(as_of))
-            return ListRead(items[:want], "export", listcache.iso(as_of))
+            return items[:want]
         if hit is not None:
             try:
-                return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
+                return [decode(i) for i in hit[0]]
             except (KeyError, TypeError, ValueError):
                 pass  # undecodable entries: read live, which overwrites them
         fetched_at = listcache.now()  # before the fetch: a slow read must not look newer
@@ -203,14 +204,14 @@ class LetterboxdClient(LetterboxdSession):
                     generation=generation,
                     fetched_at=fetched_at,
                 )
-        return ListRead(items, "live", listcache.iso(fetched_at))
+        return items
 
     def watchlist_read(
         self,
         limit: int,
         refresh: bool = False,
         offline: Callable[[float | None], tuple[list[Movie], float] | None] | None = None,
-    ) -> ListRead[Movie]:
+    ) -> list[Movie]:
         """Up to `limit + 1` watchlist movies (the extra one tells the list was cut).
 
         `offline(newest)` may serve the list without requests (see `lbx.exportread`)."""
@@ -227,9 +228,7 @@ class LetterboxdClient(LetterboxdSession):
             offline,
         )
 
-    def diary_read(
-        self, since: str | None, limit: int, refresh: bool = False
-    ) -> ListRead[DiaryEntry]:
+    def diary_read(self, since: str | None, limit: int, refresh: bool = False) -> list[DiaryEntry]:
         """Up to `limit + 1` diary entries on/after `since` (newest first)."""
         if since is not None:
             validate_date(since)
@@ -386,17 +385,21 @@ class LetterboxdClient(LetterboxdSession):
             raise UpstreamChangedError("Diary sidebar markup changed: movie LID not found")
         try:
             self._save_diary_entry(found.slug, movie_lid, watched_on, rating, liked, rewatch)
-        except RequestException as exc:
-            # the request may have reached Letterboxd before the connection failed: a
-            # blind retry could log the film twice (exit 1, not the retryable exit 6)
+        except (RequestException, UnknownOutcomeError) as exc:
+            # Letterboxd may have saved the entry before the connection or its server failed:
+            # a blind retry could log the movie twice (exit 1, not the retryable exit 6)
             self._mark_export_stale()  # the history may have changed
             self._cache_update(listcache.DIARY, ListCache.drop)
             self._cache_update(listcache.WATCHLIST, ListCache.drop)  # logging may unlist it
-            raise LbxError(
-                f"Diary entry for '{found.slug}' may or may not have been saved "
-                "(network failure while submitting); check `lbx diary list --refresh` "
-                "before retrying",
-                {"outcome": "unknown", "slug": found.slug, "error": type(exc).__name__},
+            if isinstance(exc, UnknownOutcomeError):
+                reason, details = exc.message, exc.details
+            else:
+                reason, details = "The connection failed", {"error": type(exc).__name__}
+            raise UnknownOutcomeError(
+                f"{reason}, so the diary entry for '{found.slug}' may or may not be saved. "
+                "Read the fresh diary with `lbx diary list --refresh`, and add the entry again "
+                "only if it is missing",
+                {"slug": found.slug, **details},
             ) from exc
         self._mark_export_stale()
         # logging a movie can also take it off the watchlist

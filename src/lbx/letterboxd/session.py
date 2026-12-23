@@ -29,6 +29,7 @@ from lbx.output import (
     LbxError,
     NotFoundError,
     RejectedError,
+    UnknownOutcomeError,
     UpstreamChangedError,
 )
 
@@ -180,19 +181,30 @@ def _has_login_form(res: Any) -> bool:
         return False
 
 
+def _with_reason(text: str, messages: Any) -> str:
+    """`text` followed by what Letterboxd said. Its messages are strings (form endpoints) or
+    objects with a `title` (site API)."""
+    said = []
+    for item in messages if isinstance(messages, list) else [messages]:
+        value = item.get("title") or item.get("code") if isinstance(item, dict) else item
+        if isinstance(value, str) and value.strip():
+            said.append(" ".join(value.split()))
+    return f"{text}: {' '.join(said)}" if said else text
+
+
 def check_json_result(res: Any, what: str) -> dict[str, Any]:
     """Classify a JSON write response; return the body when `result` is truthy."""
     classify_status(res, what=what)
     reject_redirect(res, what)
     body = _json_body(res, what)
     if _logged_out_body(body):
-        raise AuthError("Letterboxd session is not logged in", {"messages": body.get("messages")})
+        raise AuthError("Letterboxd session is not logged in")
     if "result" not in body:
         raise UpstreamChangedError(f"Missing 'result' in response from {what}")
     if body["result"] is not True:
         raise RejectedError(
-            f"Letterboxd rejected {what}",
-            {"messages": body.get("messages") or [], "errorCodes": body.get("errorCodes") or []},
+            _with_reason(f"Letterboxd rejected {what}", body.get("messages")),
+            {"errorCodes": body.get("errorCodes") or []},
         )
     return body
 
@@ -219,14 +231,19 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
     """Classify a site-API write response and return its JSON body.
 
     The browser client accepts 200, 400 and 404 JSON answers; a 200 can still carry
-    `messages` of type `Error`, which the page treats as a failed save."""
+    `messages` of type `Error`, which the page treats as a failed save. A server error
+    does not tell whether the write was applied."""
     reject_redirect(res, what)
     is_json = content_type(res).startswith("application/json")
     if res.status_code in (400, 404) and is_json:
         body = _json_body(res, what)
         raise RejectedError(
-            f"Letterboxd rejected {what} (HTTP {res.status_code})",
-            {"status_code": res.status_code, "messages": _api_messages(body)},
+            _with_reason(f"Letterboxd rejected {what}", _api_messages(body)),
+            {"status_code": res.status_code},
+        )
+    if res.status_code >= 500:
+        raise UnknownOutcomeError(
+            f"Letterboxd returned HTTP {res.status_code}", {"status_code": res.status_code}
         )
     classify_status(res, what=what)
     if not is_json:
@@ -234,7 +251,7 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
     body = _json_body(res, what)
     messages = _api_messages(body)
     if any(isinstance(m, dict) and m.get("type") == "Error" for m in messages):
-        raise RejectedError(f"Letterboxd rejected {what}", {"messages": messages})
+        raise RejectedError(_with_reason(f"Letterboxd rejected {what}", messages))
     return body
 
 
@@ -701,7 +718,8 @@ class LetterboxdSession:
         if "result" not in body:
             raise UpstreamChangedError("Missing 'result' in login response")
         if body["result"] != "success":
-            raise AuthError("Letterboxd login failed", {"messages": body.get("messages") or []})
+            reason = _with_reason("Letterboxd login failed", body.get("messages")).rstrip(".")
+            raise AuthError(f"{reason}. Check LBX_USERNAME and LBX_PASSWORD")
         self._authed = True
         path = self.session_path
         if path is not None:

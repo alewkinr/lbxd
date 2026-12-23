@@ -50,7 +50,7 @@ def test_missing_credentials_exit_3(args, clean_env, monkeypatch, capsys):
     assert out == ""
     payload = json.loads(err)
     assert payload["status"] == "error" and payload["error"]["code"] == "auth"
-    assert payload["error"]["details"]["variable"] == config.USERNAME_VAR
+    assert config.USERNAME_VAR in payload["error"]["message"]
 
 
 def test_recommend_without_tmdb_key_fails_before_any_export_work(clean_env, monkeypatch, capsys):
@@ -61,7 +61,7 @@ def test_recommend_without_tmdb_key_fails_before_any_export_work(clean_env, monk
     )
     code, out, err = run(["recommend-candidates"], capsys)
     assert code == 3 and out == ""
-    assert json.loads(err)["error"]["details"]["variable"] == config.TMDB_KEY_VAR
+    assert config.TMDB_KEY_VAR in json.loads(err)["error"]["message"]
 
 
 def test_real_factories_build_clients(clean_env, monkeypatch):
@@ -88,19 +88,23 @@ def test_login_failure_exit_3_through_a_command(clean_env, monkeypatch, capsys):
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
     code, out, err = run(["watchlist", "list"], capsys)
     assert code == 3 and out == ""
-    assert json.loads(err)["error"]["code"] == "auth"
+    error = json.loads(err)["error"]
+    assert error["code"] == "auth"
+    assert error["message"] == (
+        "Letterboxd login failed: Invalid username or password. Check LBX_USERNAME and LBX_PASSWORD"
+    )
 
 
 @pytest.mark.parametrize(
     "args",
     [
-        ["search", "x", "--limit", "0"],
-        ["watchlist", "list", "--limit", "0"],
-        ["diary", "list", "--limit", "0"],
-        ["recommend-candidates", "--limit", "0"],
+        ["search", "x", "--page-size", "0"],
+        ["watchlist", "list", "--page-size", "0"],
+        ["diary", "list", "--page-size", "0"],
+        ["recommend-candidates", "--page-size", "0"],
     ],
 )
-def test_limit_zero_is_usage_error(args, capsys):
+def test_page_size_zero_is_usage_error(args, capsys):
     code, out, err = run(args, capsys)
     assert code == 2 and out == ""
     assert json.loads(err)["error"]["code"] == "usage"
@@ -208,10 +212,10 @@ def test_nonzero_typer_exit_propagates(capsys):
     assert code == 3 and out == "" and err == ""
 
 
-# --- truncation flag -----------------------------------------------------------------
+# --- next page token -----------------------------------------------------------------
 
 
-def test_watchlist_list_reports_truncation(monkeypatch, tmp_path, capsys):
+def test_watchlist_list_reports_a_next_page(monkeypatch, tmp_path, capsys):
     page1 = FakeResponse(200, load_fixture("watchlist_page1.html"))  # two movies, has next
     session = FakeSession(
         {
@@ -226,12 +230,12 @@ def test_watchlist_list_reports_truncation(monkeypatch, tmp_path, capsys):
     )
     client = LetterboxdClient("alice", "pw", session=session, account_dir=tmp_path)
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-    main(["watchlist", "list", "--limit", "2"])
+    main(["watchlist", "list", "--page-size", "2"])
     out = json.loads(capsys.readouterr().out)
-    assert len(out["movies"]) == 2 and out["truncated"] is True
-    main(["watchlist", "list", "--limit", "3"])
+    assert len(out["movies"]) == 2 and out["next_page_token"]
+    main(["watchlist", "list", "--page-size", "3"])
     out = json.loads(capsys.readouterr().out)
-    assert len(out["movies"]) == 3 and out["truncated"] is False
+    assert len(out["movies"]) == 3 and out["next_page_token"] == ""
 
 
 # --- throttling: --max-wait, retry hints ---------------------------------------------
@@ -333,7 +337,7 @@ def test_invalid_settings_exit_2(name, value, tmp_path, monkeypatch, capsys):
     code, out, err = run(["movie", "seven-samurai"], capsys)
     assert code == 2 and out == ""
     error = json.loads(err)["error"]
-    assert error["code"] == "usage" and error["details"] == {"variable": name}
+    assert error["code"] == "usage" and name in error["message"]
 
 
 def test_network_error_carries_retry_after_when_a_cooldown_is_active(paced, capsys):

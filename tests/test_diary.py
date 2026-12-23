@@ -305,7 +305,7 @@ def test_add_rejection_exit_7(tmp_path):
     with pytest.raises(RejectedError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.exit_code == 7
-    assert exc.value.details["messages"][0]["title"] == "No."
+    assert exc.value.message.endswith(": No.")
 
 
 def test_add_api_400_is_rejected_with_messages(tmp_path):
@@ -426,19 +426,19 @@ def test_cli_list(monkeypatch, tmp_path, capsys):
         tmp_path, {("GET", PAGE1): FakeResponse(200, load_fixture("diary_page1.html"))}
     )
     _patch(monkeypatch, client)
-    main(["diary", "list", "--since", "2024-05-01", "--limit", "5"])
+    main(["diary", "list", "--since", "2024-05-01", "--page-size", "5"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
     assert out["entries"][0]["movie"]["slug"] == "seven-samurai"
     assert out["entries"][0]["rating"] == 4.5 and len(out["entries"]) == 1
 
 
-def test_cli_add_logged(monkeypatch, tmp_path, capsys):
+def test_cli_add(monkeypatch, tmp_path, capsys):
     client, session = make_client(tmp_path)
     _patch(monkeypatch, client)
     main(["diary", "add", "seven-samurai", "--date", "2024-05-12", "--rating", "4.5", "--liked"])
     out = json.loads(capsys.readouterr().out)
-    assert out["status"] == "logged"
+    assert out["status"] == "ok"
     assert out["movie"]["slug"] == "seven-samurai"
     assert (out["watched_on"], out["rating"], out["liked"], out["rewatch"]) == (
         "2024-05-12",
@@ -502,18 +502,39 @@ def test_parse_sidebar_movie_id_only_accepts_film_uids():
 def test_timeout_after_submitting_is_not_a_retryable_exit_6(tmp_path, monkeypatch):
     from curl_cffi.requests.exceptions import Timeout
 
-    from lbx.output import LbxError
+    from lbx.output import UnknownOutcomeError
 
     def timeout(_session):
         raise Timeout("Operation timed out for https://letterboxd.com/s/save-diary-entry")
 
     client, session = make_client(tmp_path, {("POST", SAVE_URL): timeout})
-    with pytest.raises(LbxError) as exc:
+    with pytest.raises(UnknownOutcomeError) as exc:
         client.diary_add("seven-samurai")
-    assert exc.value.exit_code == 1 and type(exc.value) is LbxError
-    assert exc.value.details["outcome"] == "unknown"
+    assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
+    assert "lbx diary list --refresh" in exc.value.message
     assert "letterboxd.com/s/" not in json.dumps(exc.value.to_payload())
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
+
+
+@pytest.mark.parametrize("status", [500, 502, 503, 504])
+def test_server_error_after_submitting_is_an_unknown_outcome(tmp_path, status):
+    from lbx.output import UnknownOutcomeError
+
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): FakeResponse(status, "oops")})
+    with pytest.raises(UnknownOutcomeError) as exc:
+        client.diary_add("seven-samurai")
+    assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
+    assert f"HTTP {status}" in exc.value.message
+    assert "lbx diary list --refresh" in exc.value.message
+    assert session.count("POST", SAVE_URL) == 1  # no automatic retry
+
+
+def test_throttled_503_on_add_stays_blocked(tmp_path):
+    challenge = FakeResponse(503, "", headers={"cf-mitigated": "challenge"})
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): challenge})
+    with pytest.raises(BlockedError):
+        client.diary_add("seven-samurai")
+    assert session.count("POST", SAVE_URL) == 1
 
 
 def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, tmp_path, capsys):
@@ -527,7 +548,7 @@ def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, 
     with pytest.raises(SystemExit) as exc:
         main(["diary", "add", "seven-samurai"])
     assert exc.value.code == 1
-    assert json.loads(capsys.readouterr().err)["error"]["details"]["outcome"] == "unknown"
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "unknown_outcome"
 
 
 def test_sidebar_lid_is_parsed():

@@ -28,7 +28,11 @@ Obey these rules for all commands.
 4. If the result of `diary add` is unknown, do not run the command again.
    A second command can make a duplicate entry.
    Refer to the section "Unknown diary result".
-5. Do not show passwords or API keys.
+   If the first command was successful, also do not log the same viewing again.
+5. If a login fails, stop. Do not try to log in again and again.
+   This rule also applies when the exit code is 6 because of the login limit.
+   Letterboxd can block the IP address after repeated logins.
+6. Do not show passwords or API keys.
    Do not tell the user to send them to you.
    If a variable is not set, tell the user its name and ask the user to set it.
 
@@ -40,7 +44,7 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Search for the title:
 
    ```bash
-   lbx search "seven samurai" --limit 5
+   lbx search "seven samurai" --page-size 5
    ```
 
 2. Compare the title, year and directors with the request.
@@ -54,12 +58,12 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Run one of these commands:
 
    ```bash
-   lbx watchlist list --limit 50
+   lbx watchlist list --page-size 50
    lbx diary list --since 2026-12-01
    ```
 
-2. Look at `truncated`. If it is `true`, there are more items.
-   To get more items, increase `--limit`. The default is 100.
+2. Look at `next_page_token`. If it is not empty, there are more items.
+   Refer to the section "Get more items".
 
 `lbx` can use saved data for these lists. The data can be some minutes old, or older.
 Add `--refresh` to read the data from Letterboxd again. Use it only in these conditions:
@@ -69,6 +73,30 @@ Add `--refresh` to read the data from Letterboxd again. Use it only in these con
 - You must have `letterboxd_id`, and its value is null.
 
 Do not use `--refresh` after a successful change with `lbx`. The list already shows that change.
+
+## Get more items
+
+These commands give one page of items: `search`, `watchlist list`, `diary list` and
+`recommend-candidates`. Use `--page-size` to set the maximum number of items on a page.
+
+1. Look at `next_page_token`. If it is empty, there are no more items. Stop.
+2. If it is not empty, run the same command again and add the token:
+
+   ```bash
+   lbx watchlist list --page-size 50 --page-token TOKEN
+   ```
+
+3. Do these steps again until `next_page_token` is empty.
+   A page can have fewer items than `--page-size`. This does not mean that the list is complete.
+
+Copy the token exactly. Do not change the query or `--since` between pages.
+If you must have the full list, use one command with a large `--page-size`.
+This sends fewer requests than many small pages.
+
+If the exit code is 2 and `error.message` tells you to start again without `--page-token`, the token is
+not correct now. Run the command again without `--page-token`.
+
+`search` does not give all the results of Letterboxd. If the movie is not there, use a more exact title.
 
 ## Change the watchlist
 
@@ -81,10 +109,8 @@ Do not use `--refresh` after a successful change with `lbx`. The list already sh
    lbx watchlist remove yojimbo
    ```
 
-4. Look at `status`:
-
-   - `added`: Letterboxd accepted the change. The movie is now on the watchlist.
-   - `removed`: Letterboxd accepted the change. The movie is not on the watchlist now.
+4. Look at `status`. The value `ok` means that Letterboxd accepted the change.
+   If the command fails, `status` is `error`. Refer to the section "Errors".
 
 5. Tell the user the result.
 
@@ -110,13 +136,13 @@ Thus, make sure that the data is correct before you run the command.
    lbx diary add ran --date 2026-12-20 --rating 4.5 --liked
    ```
 
-5. Look at `status`. The value `logged` means that Letterboxd saved the new diary entry.
+5. Look at `status`. The value `ok` means that Letterboxd saved the new diary entry.
    If the command fails, `status` is `error`. Refer to the section "Errors".
 6. Tell the user the movie, the date and the rating.
 
 ### Unknown diary result
 
-The result is unknown if `error.details.outcome` is `"unknown"`.
+The result is unknown if `error.code` is `unknown_outcome`.
 
 1. Do not run `diary add` again.
 2. Read the diary from Letterboxd:
@@ -134,7 +160,8 @@ The result is unknown if `error.details.outcome` is `"unknown"`.
 The first run can take some minutes if the user has a large history. Set a long timeout.
 Do not stop the command or start it again.
 
-1. If the user changed data on the website, get a new export:
+1. If the user changed data on the website, get a new export.
+   This is not necessary after a change with `lbx`. `lbx` then gets a new export automatically.
 
    ```bash
    lbx export --force
@@ -149,7 +176,7 @@ Do not stop the command or start it again.
 3. Get the candidates. This list does not include movies that the user watched:
 
    ```bash
-   lbx recommend-candidates --limit 20
+   lbx recommend-candidates --page-size 20
    ```
 
 4. Select the best candidates for the request.
@@ -169,17 +196,18 @@ An error has this structure:
 {"status": "error", "error": {"code": "...", "message": "...", "details": {}}}
 ```
 
-Use the exit code to find the correct step.
+Read `error.message`. It tells you what is wrong and, if possible, what to correct.
+Then use the exit code to find the correct step.
 
 | Exit code | Meaning | What to do |
 | --- | --- | --- |
-| 1 | Unexpected error | Look at `details.outcome`. If it is `"unknown"`, refer to the section "Unknown diary result". If not, tell the user. |
+| 1 | Unexpected error | Look at `error.code`. If it is `unknown_outcome`, refer to the section "Unknown diary result". If not, tell the user. |
 | 2 | Incorrect command | Correct the command. Use `--help` to see the options. |
 | 3 | Login failure, or a variable is not set | Tell the user. Do not try again. |
 | 4 | Movie not found | Search again with a different title. |
 | 5 | Letterboxd changed its pages | Tell the user that `lbx` must have an update. Do not try again. |
 | 6 | Too many requests, blocked access or network failure | Refer to the section "Exit code 6". |
-| 7 | Letterboxd did not accept the change | Tell the user the text in `details.messages`. |
+| 7 | Letterboxd did not accept the change | Tell the user the reason in `error.message`. |
 
 ### Exit code 6
 
@@ -193,16 +221,16 @@ Use the exit code to find the correct step.
 
 | Command | Function | Primary output |
 | --- | --- | --- |
-| `lbx search "ran" --limit 5` | Find movies. The default limit is 10. | `movies` |
+| `lbx search "ran" --page-size 5` | Find movies. The default page size is 10. | `movies`, `next_page_token` |
 | `lbx movie ran --tmdb` | Show one movie. `--tmdb` adds `tmdb_id`. | `movie` |
-| `lbx watchlist list` | Show the watchlist. | `movies`, `truncated` |
+| `lbx watchlist list` | Show the watchlist. | `movies`, `next_page_token` |
 | `lbx watchlist add ran` | Add a movie to the watchlist. | `movie` |
 | `lbx watchlist remove ran` | Remove a movie from the watchlist. | `movie` |
-| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `truncated` |
+| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `next_page_token` |
 | `lbx diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
 | `lbx export` | Download the account export. `lbx` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
 | `lbx profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
-| `lbx recommend-candidates` | Show movies that the user did not watch. | `candidates` |
+| `lbx recommend-candidates` | Show movies that the user did not watch. The default page size is 20. | `candidates`, `next_page_token` |
 
 ## Environment variables
 
