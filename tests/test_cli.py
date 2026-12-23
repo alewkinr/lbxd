@@ -50,7 +50,7 @@ def test_missing_credentials_exit_3(args, clean_env, monkeypatch, capsys):
     assert out == ""
     payload = json.loads(err)
     assert payload["status"] == "error" and payload["error"]["code"] == "auth"
-    assert payload["error"]["details"]["variable"] == config.USERNAME_VAR
+    assert config.USERNAME_VAR in payload["error"]["message"]
 
 
 def test_recommend_without_tmdb_key_fails_before_any_export_work(clean_env, monkeypatch, capsys):
@@ -61,7 +61,7 @@ def test_recommend_without_tmdb_key_fails_before_any_export_work(clean_env, monk
     )
     code, out, err = run(["recommend-candidates"], capsys)
     assert code == 3 and out == ""
-    assert json.loads(err)["error"]["details"]["variable"] == config.TMDB_KEY_VAR
+    assert config.TMDB_KEY_VAR in json.loads(err)["error"]["message"]
 
 
 def test_real_factories_build_clients(clean_env, monkeypatch):
@@ -88,7 +88,11 @@ def test_login_failure_exit_3_through_a_command(clean_env, monkeypatch, capsys):
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
     code, out, err = run(["watchlist", "list"], capsys)
     assert code == 3 and out == ""
-    assert json.loads(err)["error"]["code"] == "auth"
+    error = json.loads(err)["error"]
+    assert error["code"] == "auth"
+    assert error["message"] == (
+        "Letterboxd login failed: Invalid username or password. Check LBX_USERNAME and LBX_PASSWORD"
+    )
 
 
 @pytest.mark.parametrize(
@@ -333,7 +337,7 @@ def test_invalid_settings_exit_2(name, value, tmp_path, monkeypatch, capsys):
     code, out, err = run(["movie", "seven-samurai"], capsys)
     assert code == 2 and out == ""
     error = json.loads(err)["error"]
-    assert error["code"] == "usage" and error["details"] == {"variable": name}
+    assert error["code"] == "usage" and name in error["message"]
 
 
 def test_network_error_carries_retry_after_when_a_cooldown_is_active(paced, capsys):

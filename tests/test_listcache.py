@@ -280,7 +280,7 @@ def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock):
     client.diary_read(None, 10)
     with pytest.raises(LbxError) as exc:
         client.diary_add("seven-samurai")
-    assert exc.value.details["outcome"] == "unknown"
+    assert exc.value.code == "unknown_outcome"
     assert sends(session, lambda: client.diary_read(None, 10))
     assert sends(session, lambda: client.watchlist_read(10))  # the entry may have unlisted it
 

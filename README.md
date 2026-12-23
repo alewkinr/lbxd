@@ -78,8 +78,7 @@ the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` 
   between pages.
 - Items added or removed between two calls do not make other items repeat or disappear. If `lbx`
   cannot find its place in the changed list, it refuses the token.
-- A refused token is exit 2 with `details.variable` equal to `"--page-token"`: start again without
-  the token.
+- A refused token is exit 2, and the message says so: start again without the token.
 - `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 
 Each page is read again from the top of its list. `watchlist list` and `diary list` do so from the
@@ -225,34 +224,30 @@ Failures print one JSON object to stderr and nothing to stdout.
 
 | Exit | `code` | Meaning |
 | --- | --- | --- |
-| 1 | `unexpected` | unexpected error, or a `diary add` with an unknown outcome |
+| 1 | `unexpected` | unexpected error |
+| 1 | `unknown_outcome` | `diary add` lost its connection: the entry may have been saved, so check `lbx diary list --refresh` before retrying |
 | 2 | `usage` | wrong arguments or settings |
 | 3 | `auth` | missing credentials or a failed login |
 | 4 | `not_found` | no search results, or an unknown movie |
 | 5 | `upstream_changed` | expected markup or fields are missing; `lbx` needs a fix |
 | 6 | `blocked` | blocked, rate-limited or a network failure |
-| 7 | `rejected` | Letterboxd rejected the action |
+| 7 | `rejected` | Letterboxd rejected the action; `message` ends with its reason |
 
-`details` is always an object and can be empty. These keys are part of the contract; any other key
-is a debugging aid.
+`message` says what went wrong and, where you can fix it, what to do: it names the variable or option to
+change. Read it, but let a program branch on `code`, because the wording can change in any release.
 
-| Key | When | Meaning |
-| --- | --- | --- |
-| `retry_after_seconds` | exit 6, when known | whole seconds to wait before the next `lbx` call |
-| `outcome` | exit 1 from `diary add` | `"unknown"`: the entry may have been saved, so check before retrying |
-| `messages` | exit 7 | list of the messages Letterboxd gave; an item is text or an object |
-| `variable` | exits 2 and 3, when a variable is the cause | the environment variable or option to fix |
+`details` is always an object and can be empty. On exit 6 it has `retry_after_seconds` when the wait is
+known: whole seconds to wait before the next `lbx` call. Any other key is a debugging aid.
 
-When `diary add` exits 1 with `outcome` equal to `"unknown"`, check `lbx diary list --refresh` before
-retrying. `LBX_DEBUG=1` adds the stack frames of an unexpected error (without messages) on stderr before
+`LBX_DEBUG=1` adds the stack frames of an unexpected error (without messages) on stderr before
 the error object.
 
 ## Stability
 
-From 1.0 on, a breaking change to commands, options, output fields or exit codes needs a new major
-version; before that, `CHANGELOG.md` lists each one. Removing or renaming any of them, or changing a type
-or a meaning, is breaking. New commands, options, fields and `details` keys are not, so ignore what you do
-not know. Never parse `message`.
+From 1.0 on, a breaking change to commands, options, output fields, error codes or exit codes needs a new
+major version; before that, `CHANGELOG.md` lists each one. Removing or renaming any of them, or changing a
+type or a meaning, is breaking. New ones, new `details` keys and a new `message` text are not, so ignore
+what you do not know.
 
 ## Caches
 

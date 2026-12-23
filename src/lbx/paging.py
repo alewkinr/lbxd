@@ -37,7 +37,7 @@ def _marks[T](items: Sequence[T], key: Callable[[T], object]) -> Iterator[str]:
 
 
 def _invalid(message: str) -> UsageError:
-    return UsageError(f"{message}; start again without {OPTION}", {"variable": OPTION})
+    return UsageError(f"{message}; start again without {OPTION}")
 
 
 @dataclass(frozen=True)

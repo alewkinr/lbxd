@@ -69,7 +69,7 @@ def test_a_removed_last_item_refuses_the_token():
     _, token = fetch(list("abcdef"), 2)
     with pytest.raises(UsageError) as exc:
         fetch(list("acdef"), 2, token)
-    assert exc.value.details == {"variable": "--page-token"}
+    assert "start again without --page-token" in exc.value.message
 
 
 def test_a_token_of_another_query_is_refused():
@@ -137,7 +137,7 @@ def test_cli_diary_with_since_and_a_movie_logged_twice(monkeypatch, capsys):
         main(["diary", "list", "--page-token", token])
     assert exc.value.code == 2
     error = json.loads(capsys.readouterr().err)["error"]
-    assert error["code"] == "usage" and error["details"] == {"variable": "--page-token"}
+    assert error["code"] == "usage" and "without --page-token" in error["message"]
 
 
 def test_cli_search(monkeypatch, capsys):

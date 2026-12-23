@@ -93,8 +93,8 @@ Copy the token exactly. Do not change the query or `--since` between pages.
 If you must have the full list, use one command with a large `--page-size`.
 This sends fewer requests than many small pages.
 
-If the exit code is 2 and `error.details.variable` is `--page-token`, the token is not correct now.
-Start again without `--page-token`.
+If the exit code is 2 and `error.message` tells you to start again without `--page-token`, the token is
+not correct now. Run the command again without `--page-token`.
 
 `search` does not give all the results of Letterboxd. If the movie is not there, use a more exact title.
 
@@ -142,7 +142,7 @@ Thus, make sure that the data is correct before you run the command.
 
 ### Unknown diary result
 
-The result is unknown if `error.details.outcome` is `"unknown"`.
+The result is unknown if `error.code` is `unknown_outcome`.
 
 1. Do not run `diary add` again.
 2. Read the diary from Letterboxd:
@@ -196,17 +196,18 @@ An error has this structure:
 {"status": "error", "error": {"code": "...", "message": "...", "details": {}}}
 ```
 
-Use the exit code to find the correct step.
+Read `error.message`. It tells you what is wrong and, if possible, what to correct.
+Then use the exit code to find the correct step.
 
 | Exit code | Meaning | What to do |
 | --- | --- | --- |
-| 1 | Unexpected error | Look at `details.outcome`. If it is `"unknown"`, refer to the section "Unknown diary result". If not, tell the user. |
+| 1 | Unexpected error | Look at `error.code`. If it is `unknown_outcome`, refer to the section "Unknown diary result". If not, tell the user. |
 | 2 | Incorrect command | Correct the command. Use `--help` to see the options. |
 | 3 | Login failure, or a variable is not set | Tell the user. Do not try again. |
 | 4 | Movie not found | Search again with a different title. |
 | 5 | Letterboxd changed its pages | Tell the user that `lbx` must have an update. Do not try again. |
 | 6 | Too many requests, blocked access or network failure | Refer to the section "Exit code 6". |
-| 7 | Letterboxd did not accept the change | Tell the user the text in `details.messages`. |
+| 7 | Letterboxd did not accept the change | Tell the user the reason in `error.message`. |
 
 ### Exit code 6
 

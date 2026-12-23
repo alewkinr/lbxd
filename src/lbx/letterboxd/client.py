@@ -48,6 +48,7 @@ from lbx.output import (
     LbxError,
     NotFoundError,
     RejectedError,
+    UnknownOutcomeError,
     UpstreamChangedError,
     UsageError,
 )
@@ -390,11 +391,11 @@ class LetterboxdClient(LetterboxdSession):
             self._mark_export_stale()  # the history may have changed
             self._cache_update(listcache.DIARY, ListCache.drop)
             self._cache_update(listcache.WATCHLIST, ListCache.drop)  # logging may unlist it
-            raise LbxError(
+            raise UnknownOutcomeError(
                 f"Diary entry for '{found.slug}' may or may not have been saved "
                 "(network failure while submitting); check `lbx diary list --refresh` "
                 "before retrying",
-                {"outcome": "unknown", "slug": found.slug, "error": type(exc).__name__},
+                {"slug": found.slug, "error": type(exc).__name__},
             ) from exc
         self._mark_export_stale()
         # logging a movie can also take it off the watchlist

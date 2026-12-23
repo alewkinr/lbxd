@@ -305,7 +305,7 @@ def test_add_rejection_exit_7(tmp_path):
     with pytest.raises(RejectedError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.exit_code == 7
-    assert exc.value.details["messages"][0]["title"] == "No."
+    assert exc.value.message.endswith(": No.")
 
 
 def test_add_api_400_is_rejected_with_messages(tmp_path):
@@ -502,16 +502,16 @@ def test_parse_sidebar_movie_id_only_accepts_film_uids():
 def test_timeout_after_submitting_is_not_a_retryable_exit_6(tmp_path, monkeypatch):
     from curl_cffi.requests.exceptions import Timeout
 
-    from lbx.output import LbxError
+    from lbx.output import UnknownOutcomeError
 
     def timeout(_session):
         raise Timeout("Operation timed out for https://letterboxd.com/s/save-diary-entry")
 
     client, session = make_client(tmp_path, {("POST", SAVE_URL): timeout})
-    with pytest.raises(LbxError) as exc:
+    with pytest.raises(UnknownOutcomeError) as exc:
         client.diary_add("seven-samurai")
-    assert exc.value.exit_code == 1 and type(exc.value) is LbxError
-    assert exc.value.details["outcome"] == "unknown"
+    assert exc.value.exit_code == 1 and exc.value.code == "unknown_outcome"
+    assert "lbx diary list --refresh" in exc.value.message
     assert "letterboxd.com/s/" not in json.dumps(exc.value.to_payload())
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
 
@@ -527,7 +527,7 @@ def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, 
     with pytest.raises(SystemExit) as exc:
         main(["diary", "add", "seven-samurai"])
     assert exc.value.code == 1
-    assert json.loads(capsys.readouterr().err)["error"]["details"]["outcome"] == "unknown"
+    assert json.loads(capsys.readouterr().err)["error"]["code"] == "unknown_outcome"
 
 
 def test_sidebar_lid_is_parsed():

@@ -588,7 +588,7 @@ def test_invalid_settings_are_usage_errors(no_settings, monkeypatch, var, value,
     monkeypatch.setenv(var, value)
     with pytest.raises(UsageError) as exc:
         reader()
-    assert exc.value.details == {"variable": var}
+    assert var in exc.value.message
 
 
 def test_validate_max_wait():

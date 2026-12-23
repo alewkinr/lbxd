@@ -203,7 +203,7 @@ def test_rejection_carries_messages(tmp_path):
     with pytest.raises(RejectedError) as exc:
         client.watchlist_add("seven-samurai")
     assert exc.value.exit_code == 7
-    assert exc.value.details["messages"] == ["Nope."]
+    assert exc.value.message.endswith(": Nope.")
 
 
 def test_unknown_slug_does_not_write(tmp_path):
@@ -317,7 +317,7 @@ def test_cli_rejection_exit_7(monkeypatch, tmp_path, capsys):
         main(["watchlist", "add", "seven-samurai"])
     assert exc.value.code == 7
     err = json.loads(capsys.readouterr().err)
-    assert err["error"]["details"]["messages"] == ["Full."]
+    assert err["error"]["message"].endswith(": Full.")
 
 
 # --- export-backed reads -----------------------------------------------------------

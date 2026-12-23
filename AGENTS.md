@@ -10,6 +10,8 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
   anything else, never prompt, never put secrets or full response headers in output.
   `README.md` is the authority on fields and exit codes, pinned by
   `tests/test_contract.py`. A change to it also goes into `CHANGELOG.md` and the skill.
+  An error message says what went wrong and what to fix, naming the variable or option; the only
+  promised `details` key is `retry_after_seconds`.
 - Layering: the `letterboxd/` package is the only code that knows Letterboxd URLs and HTML (`urls`,
   `parsers`, `session`, `client`); parsers are pure functions tested against fixtures. `cli.py` commands stay thin.
 - Paging: every command that returns a list takes `--page-size` and `--page-token` and returns
@@ -50,7 +52,7 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
 - Unexpected exceptions report only their type (exit 1; network errors exit 6) so URLs and
   tokens never reach output; `LBX_DEBUG=1` adds the stack frames (never exception messages).
 - POSTs (login, writes) never follow redirects: a 307/308 would replay credentials/body at the target.
-- A diary write whose connection fails after submission is exit 1 with `details.outcome: unknown`, not a retryable exit 6.
+- A diary write whose connection fails after submission is exit 1 with the code `unknown_outcome`, not a retryable exit 6.
 - Every Letterboxd request goes through `LetterboxdSession._send`: it paces, follows GET
   redirects itself (each hop paced) and raises `BlockedError` for challenges and 403/429, so
   callers never parse challenge pages. Never call `session.get`/`post` directly.

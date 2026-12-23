@@ -28,6 +28,7 @@ COMMANDS = {
 }
 EXIT_CODES = {
     "unexpected": 1,
+    "unknown_outcome": 1,
     "usage": 2,
     "auth": 3,
     "not_found": 4,

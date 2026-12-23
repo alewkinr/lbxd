@@ -12,6 +12,8 @@ before 1.0 a minor version can break the output contract
   returned `added`, `removed` and `logged` before.
 - `--page-size` replaces `--limit` on `search`, `watchlist list`, `diary list` and
   `recommend-candidates`, and `next_page_token` replaces `truncated`.
+- `error.details` no longer has `outcome`, `variable` and `messages`. `error.message` names what to fix
+  and gives the reason of Letterboxd, and an unknown `diary add` result has the code `unknown_outcome`.
 
 ### Added
 

@@ -119,7 +119,7 @@ def test_rejected_carries_messages():
     res = FakeResponse(200, json_data={"result": False, "messages": ["Nope"], "errorCodes": []})
     with pytest.raises(RejectedError) as e:
         check_json_result(res, "test")
-    assert e.value.details["messages"] == ["Nope"]
+    assert e.value.message.endswith(": Nope")
     assert e.value.exit_code == 7
 
 
@@ -594,3 +594,22 @@ def test_missing_account_parents_are_private(tmp_path):
     with filelock.locked(tmp_path / "accounts" / "a-1" / "lists" / "w.lock"):
         pass
     assert stat.S_IMODE((tmp_path / "accounts" / "a-1").stat().st_mode) == 0o700
+
+
+@pytest.mark.parametrize(
+    ("messages", "expected"),
+    [
+        (["Full."], "Rejected: Full."),
+        (["One.", "Two\n lines."], "Rejected: One. Two lines."),
+        ([{"type": "Error", "code": "x", "title": "Bad date."}], "Rejected: Bad date."),
+        ([{"type": "Error", "code": "no_title"}], "Rejected: no_title"),
+        ("plain text", "Rejected: plain text"),
+        ([], "Rejected"),
+        (None, "Rejected"),
+        ([{"type": "Error"}, 5, " "], "Rejected"),
+    ],
+)
+def test_error_messages_carry_what_letterboxd_said(messages, expected):
+    from lbx.letterboxd.session import _with_reason
+
+    assert _with_reason("Rejected", messages) == expected

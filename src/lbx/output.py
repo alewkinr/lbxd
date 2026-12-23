@@ -31,6 +31,12 @@ class LbxError(Exception):
         }
 
 
+class UnknownOutcomeError(LbxError):
+    """A write that may or may not have been applied: a blind retry could repeat it."""
+
+    code = "unknown_outcome"
+
+
 class UsageError(LbxError):
     code = "usage"
     exit_code = 2
