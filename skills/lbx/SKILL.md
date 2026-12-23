@@ -1,0 +1,232 @@
+---
+name: lbx
+description: Read and change the Letterboxd account of the user with the lbx CLI. Find movies, show the watchlist, diary, ratings and taste profile, and get data for movie recommendations. Use this skill when the user asks what they watched or want to watch. Use it when the user wants to log, rate, add or remove a movie, or wants movie recommendations. Use it also when the user does not name Letterboxd or lbx.
+compatibility: The `lbx` program must be on PATH. Account commands use LBX_USERNAME and LBX_PASSWORD. The recommend-candidates command also uses TMDB_API_KEY.
+---
+
+# How to use lbx
+
+`lbx` is a command-line program for Letterboxd. A command does not stop to ask
+questions or wait for input. Give all the data in the command.
+Each command gives one JSON object:
+
+- If the command is successful, the object is on stdout and the exit code is 0.
+- If the command fails, the object is on stderr and the exit code is not 0.
+
+## Safety rules
+
+Obey these rules for all commands.
+
+1. Change the account only when the user tells you to.
+   This rule applies to every command that writes to the account.
+   If you recommend a movie, do not add it automatically.
+2. Run only one `lbx` command at a time.
+   All `lbx` commands use the same request limit. If you exceed it, Letterboxd can block access.
+   The user must then possibly do more work, such as a new login. Do not exceed the limit.
+3. If the exit code is 6, stop and wait.
+   Refer to the section "Exit code 6".
+4. If the result of `diary add` is unknown, do not run the command again.
+   A second command can make a duplicate entry.
+   Refer to the section "Unknown diary result".
+5. Do not show passwords or API keys.
+   Do not tell the user to send them to you.
+   If a variable is not set, tell the user its name and ask the user to set it.
+
+## Find a movie
+
+Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, such as
+`seven-samurai`. Do not guess a slug.
+
+1. Search for the title:
+
+   ```bash
+   lbx search "seven samurai" --limit 5
+   ```
+
+2. Compare the title, year and directors with the request.
+3. If more than one movie agrees with the request, ask the user to select one.
+   For each movie, give the title, the production year, the director and the Letterboxd URL.
+   These are in `title`, `year`, `directors` and `url`.
+4. Use the `slug` of the correct movie in the next command.
+
+## Read the watchlist or the diary
+
+1. Run one of these commands:
+
+   ```bash
+   lbx watchlist list --limit 50
+   lbx diary list --since 2026-12-01
+   ```
+
+2. Look at `truncated`. If it is `true`, there are more items.
+   To get more items, increase `--limit`. The default is 100.
+
+`lbx` can use saved data for these lists. The data can be some minutes old, or older.
+Add `--refresh` to read the data from Letterboxd again. Use it only in these conditions:
+
+- The user changed the list on the website.
+- The result of a change is unknown.
+- You must have `letterboxd_id`, and its value is null.
+
+Do not use `--refresh` after a successful change with `lbx`. The list already shows that change.
+
+## Change the watchlist
+
+1. Make sure that the user told you to make the change.
+2. Find the slug.
+3. Run the applicable command:
+
+   ```bash
+   lbx watchlist add yojimbo
+   lbx watchlist remove yojimbo
+   ```
+
+4. Look at `status`:
+
+   - `added`: Letterboxd accepted the change. The movie is now on the watchlist.
+   - `removed`: Letterboxd accepted the change. The movie is not on the watchlist now.
+
+5. Tell the user the result.
+
+## Add a diary entry
+
+`lbx` cannot change or delete a diary entry. It also cannot write a review.
+Thus, make sure that the data is correct before you run the command.
+
+1. Make sure that the user told you to add the entry.
+2. Find the slug.
+3. Select the options:
+
+   | Option | When to use it |
+   | --- | --- |
+   | `--date YYYY-MM-DD` | The user did not watch the movie today. The default is today. |
+   | `--rating N` | The user gave a rating. Use 0 to 5, in steps of 0.5. |
+   | `--liked` | The user said that they liked the movie. |
+   | `--rewatch` | The user said that they watched the movie before. |
+
+4. Run the command one time:
+
+   ```bash
+   lbx diary add ran --date 2026-12-20 --rating 4.5 --liked
+   ```
+
+5. Look at `status`. The value `logged` means that Letterboxd saved the new diary entry.
+   If the command fails, `status` is `error`. Refer to the section "Errors".
+6. Tell the user the movie, the date and the rating.
+
+### Unknown diary result
+
+The result is unknown if `error.details.outcome` is `"unknown"`.
+
+1. Do not run `diary add` again.
+2. Read the diary from Letterboxd:
+
+   ```bash
+   lbx diary list --refresh
+   ```
+
+3. Find the movie and the date in `entries`.
+4. If the entry is there, tell the user that the command was successful.
+5. If the entry is not there, tell the user. Ask the user before you try again.
+
+## Recommend movies
+
+The first run can take some minutes if the user has a large history. Set a long timeout.
+Do not stop the command or start it again.
+
+1. If the user changed data on the website, get a new export:
+
+   ```bash
+   lbx export --force
+   ```
+
+2. Get the taste profile of the user:
+
+   ```bash
+   lbx profile
+   ```
+
+3. Get the candidates. This list does not include movies that the user watched:
+
+   ```bash
+   lbx recommend-candidates --limit 20
+   ```
+
+4. Select the best candidates for the request.
+5. Tell the user why you selected each movie.
+
+| Candidate field | Meaning |
+| --- | --- |
+| `because_of` | The movies of the user that caused this recommendation. |
+| `on_watchlist` | If `true`, the movie is already on the watchlist. |
+| `letterboxd_match` | If `false`, the movie has no slug. You cannot add it to the watchlist. |
+
+## Errors
+
+An error has this structure:
+
+```json
+{"status": "error", "error": {"code": "...", "message": "...", "details": {}}}
+```
+
+Use the exit code to find the correct step.
+
+| Exit code | Meaning | What to do |
+| --- | --- | --- |
+| 1 | Unexpected error | Look at `details.outcome`. If it is `"unknown"`, refer to the section "Unknown diary result". If not, tell the user. |
+| 2 | Incorrect command | Correct the command. Use `--help` to see the options. |
+| 3 | Login failure, or a variable is not set | Tell the user. Do not try again. |
+| 4 | Movie not found | Search again with a different title. |
+| 5 | Letterboxd changed its pages | Tell the user that `lbx` must have an update. Do not try again. |
+| 6 | Too many requests, blocked access or network failure | Refer to the section "Exit code 6". |
+| 7 | Letterboxd did not accept the change | Tell the user the text in `details.messages`. |
+
+### Exit code 6
+
+1. Do not run a different `lbx` command.
+2. Look for `error.details.retry_after_seconds`.
+3. If the field is there, wait for that number of seconds or longer. Then try again.
+4. If the field is not there, wait 5 minutes. Then try again one time only.
+5. If the command fails again, stop. Tell the user.
+
+## Command list
+
+| Command | Function | Primary output |
+| --- | --- | --- |
+| `lbx search "ran" --limit 5` | Find movies. The default limit is 10. | `movies` |
+| `lbx movie ran --tmdb` | Show one movie. `--tmdb` adds `tmdb_id`. | `movie` |
+| `lbx watchlist list` | Show the watchlist. | `movies`, `truncated` |
+| `lbx watchlist add ran` | Add a movie to the watchlist. | `movie` |
+| `lbx watchlist remove ran` | Remove a movie from the watchlist. | `movie` |
+| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `truncated` |
+| `lbx diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
+| `lbx export` | Download the account export. `lbx` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
+| `lbx profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
+| `lbx recommend-candidates` | Show movies that the user did not watch. | `candidates` |
+
+## Environment variables
+
+The `search` and `movie` commands do not use a password or an API key.
+
+| Variable | Function |
+| --- | --- |
+| `LBX_USERNAME`, `LBX_PASSWORD` | Log in to Letterboxd. All other commands use them. |
+| `TMDB_API_KEY` | Get candidates. Only `recommend-candidates` uses it. |
+| `LBX_MAX_WAIT` | Set the default for `--max-wait`. |
+| `LBX_RATE` | Set the number of requests for each second. The default is 1. |
+| `LBX_BURST` | Set the number of requests that can occur together. The default is 4. |
+
+Do not change `LBX_RATE` or `LBX_BURST`. Only the user can change them.
+
+## Maximum wait time
+
+Letterboxd can temporarily block requests. `lbx` then waits before it sends more requests.
+Use `--max-wait` to set the maximum wait time. Use 0 to 3600 seconds. The default is 60.
+Put this option before the command name:
+
+```bash
+lbx --max-wait 300 profile
+```
+
+- For a long command, use a larger value.
+- If you do not want `lbx` to wait for a block to end, use `--max-wait 0`.
