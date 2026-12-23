@@ -4,7 +4,7 @@ Notable changes to `lbxd`, newest first. Versions follow [semantic versioning](h
 before 1.0 a minor version can break the output contract
 ([README.md](README.md#stability)).
 
-## 0.1.0 (unreleased)
+## 0.1.0 (2026-12-23)
 
 ### Breaking changes
 
@@ -33,6 +33,7 @@ before 1.0 a minor version can break the output contract
   it. A fresh export can also answer `watchlist list`. `--refresh` reads from Letterboxd.
 - An agent skill in `skills/lbxd/`.
 - `--help`, the README and the skill say how long a large list read takes.
+- Install from PyPI: `uv tool install lbxd`, or `uvx lbxd` to run it without installing.
 - Shell completion of commands and options: `--install-completion` and `--show-completion`.
 - The README documents every output field, error and stability rule, and tests pin them.
 

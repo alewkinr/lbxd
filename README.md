@@ -11,11 +11,12 @@ digest, TMDB candidates with watched movies removed) for an agent that does the 
 ## Install
 
 ```bash
-uv tool install .
+uv tool install lbxd
 lbxd --version
 ```
 
-Python 3.12 or newer.
+To run it without installing, use `uvx lbxd`. From a checkout, use `uv tool install .`. Python 3.12 or
+newer.
 
 ### Shell completion
 

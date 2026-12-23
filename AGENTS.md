@@ -32,6 +32,8 @@ This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/lbxd/S
 - Diary add posts JSON to the site API (`/api/v0/production-log-entries`, CSRF in `X-CSRF-TOKEN`,
   movie as its LID from the sidebar), not the HTML form action `/s/save-diary-entry` (404).
   Verified live on 2026-12-20; `save_diary_ok.json` is still a synthetic response.
+- Release: put the date in `CHANGELOG.md`, then push a tag `v<version>` that matches `pyproject.toml`.
+  `.github/workflows/release.yml` tests it and publishes `lbxd` to PyPI through trusted publishing.
 - Keep the MIT attribution for ported scraping logic in `LICENCE`, the README and the
   module docstrings that port it.
 
