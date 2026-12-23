@@ -66,6 +66,13 @@ def test_commands_and_options():
     }
 
 
+def test_list_commands_say_that_a_large_read_takes_longer():
+    root = typer.main.get_command(app)
+    for name in ("watchlist", "diary"):
+        options = {p.name: p for p in root.commands[name].commands["list"].params}
+        assert "take longer" in options["page_size"].help
+
+
 def test_statuses_and_exit_codes():
     assert {s.value for s in Status} == {"ok", "error"}
     errors = [LbxError, *LbxError.__subclasses__()]

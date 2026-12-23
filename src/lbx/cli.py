@@ -80,8 +80,12 @@ def make_client(*, authenticated: bool = False) -> LetterboxdClient:
 MOVIE_ARGUMENT = typer.Argument(..., metavar="MOVIE", help="Movie slug or Letterboxd URL.")
 
 
-def _page_size_option(default: int) -> Any:
-    return typer.Option(default, "--page-size", min=1, help="Maximum number of items returned.")
+def _page_size_option(default: int, note: str = "") -> Any:
+    text = f"Maximum number of items returned.{note}"
+    return typer.Option(default, "--page-size", min=1, help=text)
+
+
+LARGE_READ_NOTE = " Large values take longer: about 30 seconds more for 1000."
 
 
 PAGE_TOKEN_OPTION = typer.Option(
@@ -122,7 +126,7 @@ app.add_typer(watchlist_app, name="watchlist")
 
 @watchlist_app.command("list")
 def watchlist_list(
-    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE),
+    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE, LARGE_READ_NOTE),
     page_token: str = PAGE_TOKEN_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:
@@ -155,7 +159,7 @@ app.add_typer(diary_app, name="diary")
 @diary_app.command("list")
 def diary_list(
     since: str | None = typer.Option(None, "--since", help="Only entries on/after YYYY-MM-DD."),
-    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE),
+    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE, LARGE_READ_NOTE),
     page_token: str = PAGE_TOKEN_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:

@@ -29,6 +29,7 @@ before 1.0 a minor version can break the output contract
 - List cache: `watchlist list` and `diary list` reuse a read for 15 minutes, and `lbx` writes update
   it. A fresh export can also answer `watchlist list`. `--refresh` reads from Letterboxd.
 - An agent skill in `skills/lbx/`.
+- `--help`, the README and the skill say how long a large list read takes.
 - Shell completion of commands and options: `--install-completion` and `--show-completion`.
 - The README documents every output field, error and stability rule, and tests pin them.
 
