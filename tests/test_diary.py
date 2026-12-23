@@ -426,7 +426,7 @@ def test_cli_list(monkeypatch, tmp_path, capsys):
         tmp_path, {("GET", PAGE1): FakeResponse(200, load_fixture("diary_page1.html"))}
     )
     _patch(monkeypatch, client)
-    main(["diary", "list", "--since", "2024-05-01", "--limit", "5"])
+    main(["diary", "list", "--since", "2024-05-01", "--page-size", "5"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
     assert out["entries"][0]["movie"]["slug"] == "seven-samurai"

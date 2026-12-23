@@ -283,7 +283,7 @@ def test_cli_list(monkeypatch, tmp_path, capsys):
         base_routes({("GET", PAGE1): FakeResponse(200, load_fixture("watchlist_last_page.html"))}),
     )
     _patch(monkeypatch, client)
-    main(["watchlist", "list", "--limit", "5"])
+    main(["watchlist", "list", "--page-size", "5"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok" and out["movies"][0]["slug"] == "stalker"
 

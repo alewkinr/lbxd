@@ -10,6 +10,7 @@ from lbx.export import DiaryRecord, ExportData, ExportMovie, RatedMovie
 from lbx.letterboxd import LetterboxdClient
 from lbx.models import Movie
 from lbx.output import AuthError, BlockedError, NotFoundError
+from lbx.paging import PageRequest
 from lbx.profile import build_profile, recommend_candidates, select_seeds
 
 
@@ -225,9 +226,13 @@ def scenario():
     return export_data, tmdb, cache
 
 
+def recommend(export_data, tmdb, cache, limit=20):
+    return recommend_candidates(export_data, tmdb, cache, PageRequest.parse(limit, "", "x"))[0]
+
+
 def test_recommend_excludes_ranks_and_annotates(scenario):
     export_data, tmdb, cache = scenario
-    out = recommend_candidates(export_data, tmdb, cache, limit=10)
+    out = recommend(export_data, tmdb, cache, limit=10)
     assert [c["tmdb_id"] for c in out] == [11, 12, 13, 14]  # seen (10) and seed (1) dropped
     both = out[0]
     assert both["movie"]["slug"] == "both"
@@ -241,7 +246,7 @@ def test_recommend_excludes_ranks_and_annotates(scenario):
 
 def test_recommend_unmatched_tmdb_id(scenario):
     export_data, tmdb, cache = scenario
-    unmatched = recommend_candidates(export_data, tmdb, cache, limit=10)[-1]
+    unmatched = recommend(export_data, tmdb, cache, limit=10)[-1]
     assert unmatched["tmdb_id"] == 14
     assert unmatched["letterboxd_match"] is False and unmatched["on_watchlist"] is False
     assert unmatched["movie"]["slug"] is None
@@ -250,15 +255,15 @@ def test_recommend_unmatched_tmdb_id(scenario):
 
 def test_recommend_limit_stops_lookups(scenario):
     export_data, tmdb, cache = scenario
-    out = recommend_candidates(export_data, tmdb, cache, limit=2)
+    out = recommend(export_data, tmdb, cache, limit=2)  # looks one further for the token
     assert [c["tmdb_id"] for c in out] == [11, 12]
     assert 14 not in cache.tmdb_lookups
 
 
 def test_recommend_empty_history():
-    assert recommend_candidates(ExportData(), FakeTmdb(), FakeMovies()) == []
+    assert recommend(ExportData(), FakeTmdb(), FakeMovies()) == []
     only_low = ExportData(ratings=[rated("x", 3.0, "2024-01-01")])
-    assert recommend_candidates(only_low, FakeTmdb(), FakeMovies([mv("x", 5)])) == []
+    assert recommend(only_low, FakeTmdb(), FakeMovies([mv("x", 5)])) == []
 
 
 class RaisingTmdb(FakeTmdb):
@@ -288,7 +293,7 @@ def test_recommend_propagates_blocked_and_auth(scenario, on, error):
     export_data, _tmdb, cache = scenario
     tmdb = RaisingTmdb(error, on, recs={1: [tm(11)], 2: [tm(11)]}, similar={1: [tm(13)]})
     with pytest.raises(type(error)):
-        recommend_candidates(export_data, tmdb, cache)
+        recommend(export_data, tmdb, cache)
 
 
 def test_recommend_skips_seed_unknown_to_tmdb(scenario):
@@ -301,7 +306,7 @@ def test_recommend_skips_seed_unknown_to_tmdb(scenario):
             return super().recommendations(tmdb_id, page)
 
     tmdb = PartlyMissing(recs={2: [tm(11)]})
-    out = recommend_candidates(export_data, tmdb, cache)
+    out = recommend(export_data, tmdb, cache)
     assert [c["tmdb_id"] for c in out] == [11] and out[0]["because_of"] == ["seed2"]
 
 
@@ -311,7 +316,7 @@ def test_recommend_ignores_non_int_ids_and_dedupes_across_lists(scenario):
         recs={1: [tm("11"), tm(None), {"title": "no id"}, tm(13, vote=7.0)]},
         similar={1: [tm(13, vote=7.0)]},
     )
-    out = recommend_candidates(export_data, tmdb, cache)
+    out = recommend(export_data, tmdb, cache)
     assert [c["tmdb_id"] for c in out] == [13]
     assert out[0]["because_of"] == ["seed1"]  # one seed once, though in both lists
 
@@ -324,7 +329,7 @@ def test_recommend_drops_watched_movie_without_letterboxd_match():
     )
     cache = FakeMovies(by_slug=[mv("seed", 1), mv("done", 50)])
     tmdb = FakeTmdb(recs={1: [tm(50), tm(51)]})
-    out = recommend_candidates(export_data, tmdb, cache)
+    out = recommend(export_data, tmdb, cache)
     assert [c["tmdb_id"] for c in out] == [51]
     assert 50 not in cache.tmdb_lookups
 
@@ -460,25 +465,33 @@ def test_cli_recommend_candidates(wired, monkeypatch, capsys):
     _ = wired
     tmdb = FakeTmdb(recs={346: [tm(12345, "Sanjuro")], 11645: [tm(1398)]})
     monkeypatch.setattr(cli, "make_tmdb", lambda: tmdb)
-    main(["recommend-candidates", "--limit", "5"])
+    main(["recommend-candidates", "--page-size", "5"])
     out = json.loads(capsys.readouterr().out)
     assert out["status"] == "ok"
+    assert set(out) == {"status", "candidates", "next_page_token"}
     assert set(out["candidates"][0]) == CANDIDATE_FIELDS
     assert [c["tmdb_id"] for c in out["candidates"]] == [12345]
     assert out["candidates"][0]["movie"]["slug"] == "sanjuro"
     assert out["candidates"][0]["because_of"] == ["seven-samurai"]
 
 
-def test_cli_recommend_limit_truncates_and_empty_is_ok(wired, monkeypatch, capsys):
+def test_cli_recommend_pages_and_empty_is_ok(wired, monkeypatch, capsys):
     _ = wired
     tmdb = FakeTmdb(recs={346: [tm(12345, "Sanjuro"), tm(777, "Other")]})
     monkeypatch.setattr(cli, "make_tmdb", lambda: tmdb)
-    main(["recommend-candidates", "--limit", "1"])
+    main(["recommend-candidates", "--page-size", "1"])
     out = json.loads(capsys.readouterr().out)
-    assert len(out["candidates"]) == 1
+    assert [c["tmdb_id"] for c in out["candidates"]] == [777] and out["next_page_token"]
+    main(["recommend-candidates", "--page-size", "1", "--page-token", out["next_page_token"]])
+    out = json.loads(capsys.readouterr().out)
+    assert [c["tmdb_id"] for c in out["candidates"]] == [12345] and out["next_page_token"] == ""
     monkeypatch.setattr(cli, "make_tmdb", lambda: FakeTmdb())
     main(["recommend-candidates"])
-    assert json.loads(capsys.readouterr().out) == {"status": "ok", "candidates": []}
+    assert json.loads(capsys.readouterr().out) == {
+        "status": "ok",
+        "candidates": [],
+        "next_page_token": "",
+    }
 
 
 def test_cli_recommend_blocked_tmdb_exit_6_and_cache_closed(wired, monkeypatch, capsys):

@@ -10,6 +10,7 @@ from lbx.export import ExportData
 from lbx.models import Movie
 from lbx.moviecache import MovieCache
 from lbx.output import NotFoundError
+from lbx.paging import PageRequest
 from lbx.tmdb import TmdbClient
 
 SEED_LIMIT = 20
@@ -17,7 +18,7 @@ SEED_MIN_RATING = 4.0
 TOP_RATED_LIMIT = 20
 RECENT_LIMIT = 20
 DIRECTOR_LIMIT = 10
-DEFAULT_CANDIDATE_LIMIT = 20
+DEFAULT_CANDIDATE_PAGE_SIZE = 20
 
 
 def _rating_key(rating: float) -> str:
@@ -182,12 +183,10 @@ def _candidate_row(
 
 
 def recommend_candidates(
-    export: ExportData,
-    tmdb: TmdbClient,
-    movies: MovieCache,
-    limit: int = DEFAULT_CANDIDATE_LIMIT,
-) -> list[dict[str, Any]]:
-    """TMDB recommendations for the seeds, minus everything already seen, ranked."""
+    export: ExportData, tmdb: TmdbClient, movies: MovieCache, page: PageRequest
+) -> tuple[list[dict[str, Any]], str]:
+    """A page of TMDB recommendations for the seeds, minus everything already seen, ranked,
+    and the next page's token."""
     found = _collect_candidates(tmdb, select_seeds(export, movies))
     ranked = sorted(found.values(), key=_Candidate.rank_key)
 
@@ -195,15 +194,19 @@ def recommend_candidates(
     seen_tmdb_ids = movies.cached_tmdb_ids(seen_slugs)
     watchlist_slugs = {w.slug for w in export.watchlist if w.slug}
 
-    rows: list[dict[str, Any]] = []
+    unseen: list[tuple[_Candidate, Movie | None]] = []
     for candidate in ranked:
-        if len(rows) >= limit:
-            break
+        if len(unseen) > page.end:
+            break  # one more than needed: there is a next page
         if candidate.tmdb_id in seen_tmdb_ids:
             continue  # already watched, known without a Letterboxd lookup
         movie = movies.by_tmdb_id(candidate.tmdb_id)
         if movie is not None and movie.slug in seen_slugs:
             continue
-        on_watchlist = movie is not None and movie.slug in watchlist_slugs
-        rows.append(_candidate_row(candidate, movie, tmdb, on_watchlist))
-    return rows
+        unseen.append((candidate, movie))
+    chosen, token = page.cut(unseen, lambda pair: pair[0].tmdb_id)
+    rows = [
+        _candidate_row(c, movie, tmdb, movie is not None and movie.slug in watchlist_slugs)
+        for c, movie in chosen
+    ]
+    return rows, token

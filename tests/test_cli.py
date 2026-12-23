@@ -94,15 +94,13 @@ def test_login_failure_exit_3_through_a_command(clean_env, monkeypatch, capsys):
 @pytest.mark.parametrize(
     "args",
     [
-        ["search", "x", "--limit", "0"],
-        ["watchlist", "list", "--limit", "0"],
-        ["diary", "list", "--limit", "0"],
-        ["recommend-candidates", "--limit", "0"],
-        ["watchlist", "list", "--page", "0"],
-        ["diary", "list", "--page", "0"],
+        ["search", "x", "--page-size", "0"],
+        ["watchlist", "list", "--page-size", "0"],
+        ["diary", "list", "--page-size", "0"],
+        ["recommend-candidates", "--page-size", "0"],
     ],
 )
-def test_limit_or_page_zero_is_usage_error(args, capsys):
+def test_page_size_zero_is_usage_error(args, capsys):
     code, out, err = run(args, capsys)
     assert code == 2 and out == ""
     assert json.loads(err)["error"]["code"] == "usage"
@@ -210,10 +208,10 @@ def test_nonzero_typer_exit_propagates(capsys):
     assert code == 3 and out == "" and err == ""
 
 
-# --- truncation flag -----------------------------------------------------------------
+# --- next page token -----------------------------------------------------------------
 
 
-def test_watchlist_list_reports_truncation(monkeypatch, tmp_path, capsys):
+def test_watchlist_list_reports_a_next_page(monkeypatch, tmp_path, capsys):
     page1 = FakeResponse(200, load_fixture("watchlist_page1.html"))  # two movies, has next
     session = FakeSession(
         {
@@ -228,12 +226,12 @@ def test_watchlist_list_reports_truncation(monkeypatch, tmp_path, capsys):
     )
     client = LetterboxdClient("alice", "pw", session=session, account_dir=tmp_path)
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-    main(["watchlist", "list", "--limit", "2"])
+    main(["watchlist", "list", "--page-size", "2"])
     out = json.loads(capsys.readouterr().out)
-    assert len(out["movies"]) == 2 and out["truncated"] is True
-    main(["watchlist", "list", "--limit", "3"])
+    assert len(out["movies"]) == 2 and out["next_page_token"]
+    main(["watchlist", "list", "--page-size", "3"])
     out = json.loads(capsys.readouterr().out)
-    assert len(out["movies"]) == 3 and out["truncated"] is False
+    assert len(out["movies"]) == 3 and out["next_page_token"] == ""
 
 
 # --- throttling: --max-wait, retry hints ---------------------------------------------

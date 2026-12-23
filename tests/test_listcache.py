@@ -310,17 +310,17 @@ def test_cli_lists_use_the_cache_and_accept_refresh(tmp_path, clock, monkeypatch
         return json.loads(capsys.readouterr().out)
 
     live = output("watchlist", "list")
-    assert set(live) == {"status", "movies", "truncated"} and live["truncated"] is False
+    assert set(live) == {"status", "movies", "next_page_token"} and live["next_page_token"] == ""
     assert output("watchlist", "list") == live
     assert session.count("GET", WL1) == 1  # the second read came from the cache
     assert output("watchlist", "list", "--refresh") == live
     assert session.count("GET", WL1) == 2
 
-    first = output("diary", "list", "--limit", "2")
-    assert set(first) == {"status", "entries", "truncated"} and first["truncated"] is True
-    assert output("diary", "list", "--limit", "2") == first
+    first = output("diary", "list", "--page-size", "2")
+    assert set(first) == {"status", "entries", "next_page_token"} and first["next_page_token"]
+    assert output("diary", "list", "--page-size", "2") == first
     assert session.count("GET", DI1) == 1
-    assert output("diary", "list", "--refresh", "--limit", "2") == first
+    assert output("diary", "list", "--refresh", "--page-size", "2") == first
     assert session.count("GET", DI1) == 2
 
 
@@ -530,38 +530,3 @@ def test_an_oversized_integer_rating_does_not_decode():
     entry["rating"] = 10**400
     with pytest.raises((TypeError, ValueError)):
         DiaryEntry.from_dict(entry)
-
-
-def test_cli_watchlist_pages_cover_the_list_once(tmp_path, clock, monkeypatch, capsys):
-    client, session = make_client(tmp_path)  # 3 movies on 2 site pages
-    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-
-    def page(number, limit="2"):
-        main(["watchlist", "list", "--page", number, "--limit", limit])
-        out = json.loads(capsys.readouterr().out)
-        return [m["slug"] for m in out["movies"]], out["truncated"]
-
-    first, more = page("1")
-    assert len(first) == 2 and more is True
-    second, more = page("2")
-    assert len(second) == 1 and more is False
-    main(["watchlist", "list"])
-    whole = [m["slug"] for m in json.loads(capsys.readouterr().out)["movies"]]
-    assert first + second == whole
-    assert page("3") == ([], False)  # past the end: empty, not an error
-    assert page("3", "1") == (whole[2:], False)  # an exactly full last page
-    calls = session.count("GET", WL1)
-    assert page("1") == (first, True) and session.count("GET", WL1) == calls  # from the cache
-
-
-def test_cli_diary_page_respects_since(tmp_path, clock, monkeypatch, capsys):
-    client, _ = make_client(tmp_path)
-    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-    args = ["diary", "list", "--since", "2024-04-30", "--limit", "1", "--page"]
-    main([*args, "1"])
-    first = json.loads(capsys.readouterr().out)
-    main([*args, "2"])
-    second = json.loads(capsys.readouterr().out)
-    assert [e["movie"]["slug"] for e in first["entries"]] == ["seven-samurai"]
-    assert [e["movie"]["slug"] for e in second["entries"]] == ["ran"]
-    assert first["truncated"] is True and second["truncated"] is False

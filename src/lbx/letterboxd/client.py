@@ -108,8 +108,8 @@ class LetterboxdClient(LetterboxdSession):
         reject_challenge(res, f"movie '{slug}'")
         return parse_movie_page(res.text)
 
-    def search(self, query: str, limit: int | None = None) -> list[Movie]:
-        """Search movies by free text; raises NotFoundError when nothing matches."""
+    def search(self, query: str) -> list[Movie]:
+        """The first results page of a search; raises NotFoundError when nothing matches."""
         res = self._send(
             "GET",
             f"{BASE_URL}/s/search/{quote(query.strip(), safe='')}/?adult",
@@ -121,7 +121,7 @@ class LetterboxdClient(LetterboxdSession):
         movies = parse_search_results(res.text)
         if not movies:
             raise NotFoundError(f"No movies found for '{query}'", {"query": query})
-        return movies[:limit] if limit else movies
+        return movies
 
     # watchlist
 

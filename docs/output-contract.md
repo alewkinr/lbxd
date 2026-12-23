@@ -32,21 +32,37 @@ Every success object also has `status`. `MOVIE` is a slug or a Letterboxd URL.
 
 | Command | Options | Fields |
 | --- | --- | --- |
-| `search QUERY` | `--limit` (10) | `movies`: list of Movie |
+| `search QUERY` | `--page-size` (10), `--page-token` | `movies`: list of Movie, `next_page_token` |
 | `movie MOVIE` | `--tmdb` | `movie`: Movie |
-| `watchlist list` | `--limit` (100), `--page` (1), `--refresh` | `movies`: list of Movie, `truncated` |
+| `watchlist list` | `--page-size` (100), `--page-token`, `--refresh` | `movies`: list of Movie, `next_page_token` |
 | `watchlist add MOVIE` | | `movie`: Movie |
 | `watchlist remove MOVIE` | | `movie`: Movie |
-| `diary list` | `--since`, `--limit` (100), `--page` (1), `--refresh` | `entries`: list of Diary entry, `truncated` |
+| `diary list` | `--since`, `--page-size` (100), `--page-token`, `--refresh` | `entries`: list of Diary entry, `next_page_token` |
 | `diary add MOVIE` | `--date` (today), `--rating`, `--liked`, `--rewatch` | the fields of a Diary entry |
 | `export` | `--force` | `path`, `downloaded_at`, `cached`, `stale`, `files` |
 | `profile` | | the fields of a Profile |
-| `recommend-candidates` | `--limit` (20) | `candidates`: list of Candidate |
+| `recommend-candidates` | `--page-size` (20), `--page-token` | `candidates`: list of Candidate, `next_page_token` |
 
 The global option `--max-wait SECONDS` goes before the command.
 
-`truncated` is `true` when more items follow the returned page. A page past the end is an empty
-list. An empty watchlist or diary is a success; a search without results is exit 4.
+An empty watchlist or diary is a success; a search without results is exit 4.
+
+### Paging
+
+The four list commands page the way Google's [AIP-158](https://google.aip.dev/158) describes.
+
+- `next_page_token` is always present. While it is not empty, repeat the command with
+  `--page-token` set to it to get the next page. Empty means the end.
+- A page holds at most `--page-size` items. It can hold fewer, even none, before the end: only the
+  empty token marks the end.
+- A token is opaque: do not build, change or store it. Its format can change in any release.
+- A token belongs to the command, query and `--since` that produced it. `--page-size` may change
+  between pages.
+- Items added or removed between two calls do not make other items repeat or disappear. If `lbx`
+  cannot find its place in the changed list, it refuses the token.
+- A refused token is exit 2 with `details.variable` equal to `"--page-token"`: start again without
+  the token.
+- `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 
 ## Records
 

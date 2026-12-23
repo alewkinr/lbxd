@@ -12,6 +12,9 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
   `tests/test_contract.py`. A change to it also goes into `CHANGELOG.md` and the skill.
 - Layering: the `letterboxd/` package is the only code that knows Letterboxd URLs and HTML (`urls`,
   `parsers`, `session`, `client`); parsers are pure functions tested against fixtures. `cli.py` commands stay thin.
+- Paging: every command that returns a list takes `--page-size` and `--page-token` and returns
+  `next_page_token`, through `lbx.paging.PageRequest`. Put every argument that selects or orders
+  the items into its query.
 - Naming: say "movie" everywhere (commands, JSON, modules, comments). Only Letterboxd's own
   URL paths and payload fields (`/film/`, `filmId`) keep "film".
 - Credentials come from `LBX_USERNAME`, `LBX_PASSWORD`, `TMDB_API_KEY` only (`TMDB_API_KEY`
@@ -35,7 +38,7 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
 - The `live` marker and the `public_client`/`authed_client` fixtures live in
   `tests/conftest.py`: a second conftest under `tests/live/` broke `from conftest import`.
 - `recommend_candidates` ranks all candidates first, then maps them to Letterboxd lazily
-  until `--limit` is reached; TMDB details are fetched only for returned candidates.
+  until the page is full; TMDB details are fetched only for returned candidates.
 - The movie cache keeps negative results in a separate `misses` table (30-day TTL) and
   every resolved boxd.it short id in `short_ids` (diary rows carry entry ids, not film ids).
 - `resolve_tmdb_id` requests the trailing-slash `/tmdb/<id>/` and treats "no redirect" as

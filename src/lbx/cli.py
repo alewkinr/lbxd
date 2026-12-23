@@ -5,8 +5,9 @@ from __future__ import annotations
 import os
 import sys
 import traceback
-from collections.abc import Iterator, Sequence
+from collections.abc import Iterator
 from contextlib import contextmanager
+from typing import Any
 
 import typer
 from curl_cffi.requests.exceptions import RequestException
@@ -18,11 +19,12 @@ from lbx.letterboxd import LetterboxdClient, cooldown_details
 from lbx.letterboxd.pacing import Budget
 from lbx.moviecache import MovieCache
 from lbx.output import BlockedError, LbxError, UsageError, emit, fail
-from lbx.profile import DEFAULT_CANDIDATE_LIMIT, build_profile, recommend_candidates
+from lbx.paging import PageRequest
+from lbx.profile import DEFAULT_CANDIDATE_PAGE_SIZE, build_profile, recommend_candidates
 from lbx.tmdb import TmdbClient
 
-DEFAULT_SEARCH_LIMIT = 10
-DEFAULT_LIST_LIMIT = 100
+DEFAULT_SEARCH_PAGE_SIZE = 10
+DEFAULT_LIST_PAGE_SIZE = 100
 
 app = typer.Typer(
     add_completion=False, no_args_is_help=False, help="Agent-oriented Letterboxd CLI."
@@ -76,15 +78,17 @@ def make_client(*, authenticated: bool = False) -> LetterboxdClient:
     return LetterboxdClient(budget=budget)
 
 
-def _page[T](items: Sequence[T], page: int, limit: int) -> tuple[list[T], bool]:
-    """Page `page` of `limit` items and whether more follow it. `items` was read from the top
-    of the list with one item past the end of the page."""
-    end = page * limit
-    return list(items[end - limit : end]), len(items) > end
-
-
 # The positional argument is named `target` in Python (it would shadow the `movie` command).
 MOVIE_ARGUMENT = typer.Argument(..., metavar="MOVIE", help="Movie slug or Letterboxd URL.")
+
+
+def _page_size_option(default: int) -> Any:
+    return typer.Option(default, "--page-size", min=1, help="Maximum number of items returned.")
+
+
+PAGE_TOKEN_OPTION = typer.Option(
+    "", "--page-token", help="`next_page_token` of the previous page (default: first page)."
+)
 
 
 @app.command()
@@ -100,16 +104,16 @@ def movie(
 @app.command()
 def search(
     query: str = typer.Argument(..., help="Free-text movie title."),
-    limit: int = typer.Option(
-        DEFAULT_SEARCH_LIMIT, "--limit", min=1, help="Maximum number of results."
-    ),
+    page_size: int = _page_size_option(DEFAULT_SEARCH_PAGE_SIZE),
+    page_token: str = PAGE_TOKEN_OPTION,
 ) -> None:
     """Search movies by title."""
-    movies = make_client().search(query, limit)
-    emit({"movies": [m.to_dict() for m in movies]})
+    page = PageRequest.parse(page_size, page_token, "search", query.strip())
+    found = make_client().search(query)
+    movies, token = page.cut(found, lambda m: m.slug, complete=True)
+    emit({"movies": [m.to_dict() for m in movies], "next_page_token": token})
 
 
-PAGE_OPTION = typer.Option(1, "--page", min=1, help="Page to show; --limit is the page size.")
 REFRESH_OPTION = typer.Option(
     False, "--refresh", help="Skip the 15-minute list cache and read from Letterboxd."
 )
@@ -120,17 +124,16 @@ app.add_typer(watchlist_app, name="watchlist")
 
 @watchlist_app.command("list")
 def watchlist_list(
-    limit: int = typer.Option(
-        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of movies per page."
-    ),
-    page: int = PAGE_OPTION,
+    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE),
+    page_token: str = PAGE_TOKEN_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:
-    """List the watchlist (`truncated` is true when more movies follow this page)."""
+    """List the watchlist."""
+    page = PageRequest.parse(page_size, page_token, "watchlist")
     client = make_client(authenticated=True)
-    read = client.watchlist_read(page * limit, refresh, watchlist_offline(client))
-    movies, truncated = _page(read.items, page, limit)
-    emit({"movies": [m.to_dict() for m in movies], "truncated": truncated})
+    read = client.watchlist_read(page.end, refresh, watchlist_offline(client))
+    movies, token = page.cut(read.items, lambda m: m.slug)
+    emit({"movies": [m.to_dict() for m in movies], "next_page_token": token})
 
 
 @watchlist_app.command("add")
@@ -154,16 +157,15 @@ app.add_typer(diary_app, name="diary")
 @diary_app.command("list")
 def diary_list(
     since: str | None = typer.Option(None, "--since", help="Only entries on/after YYYY-MM-DD."),
-    limit: int = typer.Option(
-        DEFAULT_LIST_LIMIT, "--limit", min=1, help="Maximum number of entries per page."
-    ),
-    page: int = PAGE_OPTION,
+    page_size: int = _page_size_option(DEFAULT_LIST_PAGE_SIZE),
+    page_token: str = PAGE_TOKEN_OPTION,
     refresh: bool = REFRESH_OPTION,
 ) -> None:
-    """List diary entries, newest first (`truncated` is true when more follow this page)."""
-    read = make_client(authenticated=True).diary_read(since, page * limit, refresh)
-    entries, truncated = _page(read.items, page, limit)
-    emit({"entries": [e.to_dict() for e in entries], "truncated": truncated})
+    """List diary entries, newest first."""
+    page = PageRequest.parse(page_size, page_token, "diary", since)
+    read = make_client(authenticated=True).diary_read(since, page.end, refresh)
+    entries, token = page.cut(read.items, lambda e: (e.movie.slug, e.watched_on))
+    emit({"entries": [e.to_dict() for e in entries], "next_page_token": token})
 
 
 @diary_app.command("add")
@@ -226,15 +228,15 @@ def profile() -> None:
 
 @app.command("recommend-candidates")
 def recommend_candidates_command(
-    limit: int = typer.Option(
-        DEFAULT_CANDIDATE_LIMIT, "--limit", min=1, help="Maximum number of candidates."
-    ),
+    page_size: int = _page_size_option(DEFAULT_CANDIDATE_PAGE_SIZE),
+    page_token: str = PAGE_TOKEN_OPTION,
 ) -> None:
     """TMDB candidates based on your top-rated movies, minus everything already seen."""
+    page = PageRequest.parse(page_size, page_token, "recommend-candidates")
     tmdb = make_tmdb()  # fail on a missing key before the long export work
     with _export_and_movies() as (data, movies):
-        candidates = recommend_candidates(data, tmdb, movies, limit)
-    emit({"candidates": candidates})
+        candidates, token = recommend_candidates(data, tmdb, movies, page)
+    emit({"candidates": candidates, "next_page_token": token})
 
 
 def _print_frames(exc: BaseException) -> None:

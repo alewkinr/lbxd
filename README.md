@@ -49,26 +49,28 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 
 | Command | Result |
 | --- | --- |
-| `lbx search <query> [--limit N]` | `{"status": "ok", "movies": [Movie...]}` |
+| `lbx search <query> [--page-size N] [--page-token T]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
 | `lbx movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbx watchlist list [--limit N] [--page N] [--refresh]` | `{"status": "ok", "movies": [Movie...], "truncated": bool}` |
+| `lbx watchlist list [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
 | `lbx watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
 | `lbx watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbx diary list [--since YYYY-MM-DD] [--limit N] [--page N] [--refresh]` | `{"status": "ok", "entries": [...], "truncated": bool}` |
+| `lbx diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "entries": [...], "next_page_token"}` |
 | `lbx diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
 | `lbx export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
-| `lbx recommend-candidates [--limit N]` | `{"status": "ok", "candidates": [...]}` |
+| `lbx recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
 
 The fields of each record, the error shape and the stability rules are in
 [docs/output-contract.md](docs/output-contract.md).
 
-`watchlist list` and `diary list` return one page of at most `--limit` items (default 100).
-`"truncated": true` means more items follow; ask for them with `--page 2` and the same
-`--limit`. A page past the end is empty. Page numbers count from the top of the list as it is
-now: if an item is added or removed between two calls, later pages shift by one, so start again
-at page 1. Pages the 15-minute list cache does not cover are read from Letterboxd from the top
-of the list, so one call with a larger `--limit` costs fewer requests than many small pages.
+`search`, `watchlist list`, `diary list` and `recommend-candidates` return one page of at most
+`--page-size` items. While `next_page_token` is not empty, more follow: repeat the command with
+`--page-token` set to it. The rules are under Paging in the output contract.
+
+Each page is read again from the top of its list. `watchlist list` and `diary list` do so from the
+15-minute list cache when it holds enough, and otherwise from Letterboxd; `search` sends one request
+and `recommend-candidates` asks TMDB again for every seed. One call with a larger `--page-size`
+therefore costs fewer requests than many small pages.
 
 A list can come from saved data: the 15-minute list cache or, for the watchlist, the downloaded
 export (up to 24 hours old). The output does not say which. `--refresh` skips both and always

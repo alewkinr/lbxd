@@ -15,16 +15,16 @@ from lbx.output import LbxError, Status
 DOCUMENT = (Path(__file__).parents[1] / "docs" / "output-contract.md").read_text()
 
 COMMANDS = {
-    "search": {"query", "--limit"},
+    "search": {"query", "--page-size", "--page-token"},
     "movie": {"target", "--tmdb"},
-    "watchlist list": {"--limit", "--page", "--refresh"},
+    "watchlist list": {"--page-size", "--page-token", "--refresh"},
     "watchlist add": {"target"},
     "watchlist remove": {"target"},
-    "diary list": {"--since", "--limit", "--page", "--refresh"},
+    "diary list": {"--since", "--page-size", "--page-token", "--refresh"},
     "diary add": {"target", "--date", "--rating", "--liked", "--rewatch"},
     "export": {"--force"},
     "profile": set(),
-    "recommend-candidates": {"--limit"},
+    "recommend-candidates": {"--page-size", "--page-token"},
 }
 EXIT_CODES = {
     "unexpected": 1,

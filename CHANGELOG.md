@@ -10,10 +10,12 @@ before 1.0 a minor version can break the output contract
 
 - `status` is `ok` for every successful command. `watchlist add`, `watchlist remove` and `diary add`
   returned `added`, `removed` and `logged` before.
+- `--page-size` replaces `--limit` on `search`, `watchlist list`, `diary list` and
+  `recommend-candidates`, and `next_page_token` replaces `truncated`.
 
 ### Added
 
-- `--page` for `watchlist list` and `diary list`; `--limit` is the page size.
+- `--page-token` on the same four commands gets the next page, after Google's AIP-158.
 - Pacing: every Letterboxd request goes through one limiter shared by all `lbx` processes. Tune it
   with `LBX_RATE` and `LBX_BURST`.
 - Backoff: a throttle signal starts a shared cooldown, 30 s doubling up to 10 minutes. Page reads and

@@ -44,7 +44,7 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Search for the title:
 
    ```bash
-   lbx search "seven samurai" --limit 5
+   lbx search "seven samurai" --page-size 5
    ```
 
 2. Compare the title, year and directors with the request.
@@ -58,21 +58,12 @@ Commands for one movie use a slug or a Letterboxd URL. A slug is a short name, s
 1. Run one of these commands:
 
    ```bash
-   lbx watchlist list --limit 50
+   lbx watchlist list --page-size 50
    lbx diary list --since 2026-12-01
    ```
 
-2. Look at `truncated`. If it is `true`, there are more items after this page.
-   To get the next page, use `--page` with the same `--limit`:
-
-   ```bash
-   lbx watchlist list --limit 50 --page 2
-   ```
-
-   The default for `--limit` is 100. If you must have the full list, use a large `--limit`
-   and one command. This sends fewer requests than many small pages.
-3. If the list changes while you read the pages, start again at page 1.
-   If you do not, you can miss an item or see an item two times.
+2. Look at `next_page_token`. If it is not empty, there are more items.
+   Refer to the section "Get more items".
 
 `lbx` can use saved data for these lists. The data can be some minutes old, or older.
 Add `--refresh` to read the data from Letterboxd again. Use it only in these conditions:
@@ -82,6 +73,30 @@ Add `--refresh` to read the data from Letterboxd again. Use it only in these con
 - You must have `letterboxd_id`, and its value is null.
 
 Do not use `--refresh` after a successful change with `lbx`. The list already shows that change.
+
+## Get more items
+
+These commands give one page of items: `search`, `watchlist list`, `diary list` and
+`recommend-candidates`. Use `--page-size` to set the maximum number of items on a page.
+
+1. Look at `next_page_token`. If it is empty, there are no more items. Stop.
+2. If it is not empty, run the same command again and add the token:
+
+   ```bash
+   lbx watchlist list --page-size 50 --page-token TOKEN
+   ```
+
+3. Do these steps again until `next_page_token` is empty.
+   A page can have fewer items than `--page-size`. This does not mean that the list is complete.
+
+Copy the token exactly. Do not change the query or `--since` between pages.
+If you must have the full list, use one command with a large `--page-size`.
+This sends fewer requests than many small pages.
+
+If the exit code is 2 and `error.details.variable` is `--page-token`, the token is not correct now.
+Start again without `--page-token`.
+
+`search` does not give all the results of Letterboxd. If the movie is not there, use a more exact title.
 
 ## Change the watchlist
 
@@ -161,7 +176,7 @@ Do not stop the command or start it again.
 3. Get the candidates. This list does not include movies that the user watched:
 
    ```bash
-   lbx recommend-candidates --limit 20
+   lbx recommend-candidates --page-size 20
    ```
 
 4. Select the best candidates for the request.
@@ -205,16 +220,16 @@ Use the exit code to find the correct step.
 
 | Command | Function | Primary output |
 | --- | --- | --- |
-| `lbx search "ran" --limit 5` | Find movies. The default limit is 10. | `movies` |
+| `lbx search "ran" --page-size 5` | Find movies. The default page size is 10. | `movies`, `next_page_token` |
 | `lbx movie ran --tmdb` | Show one movie. `--tmdb` adds `tmdb_id`. | `movie` |
-| `lbx watchlist list` | Show the watchlist. | `movies`, `truncated` |
+| `lbx watchlist list` | Show the watchlist. | `movies`, `next_page_token` |
 | `lbx watchlist add ran` | Add a movie to the watchlist. | `movie` |
 | `lbx watchlist remove ran` | Remove a movie from the watchlist. | `movie` |
-| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `truncated` |
+| `lbx diary list` | Show the diary. The newest entry is first. | `entries`, `next_page_token` |
 | `lbx diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
 | `lbx export` | Download the account export. `lbx` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
 | `lbx profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
-| `lbx recommend-candidates` | Show movies that the user did not watch. | `candidates` |
+| `lbx recommend-candidates` | Show movies that the user did not watch. The default page size is 20. | `candidates`, `next_page_token` |
 
 ## Environment variables
 

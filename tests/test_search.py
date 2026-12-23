@@ -52,7 +52,7 @@ def test_search_uses_chrome_impersonation_and_encodes_query():
     client = make_client(
         {("GET", SEARCH_URL): FakeResponse(200, load_fixture("search_seven_samurai.html"))}
     )
-    movies = client.search("seven samurai", limit=2)
+    movies = client.search("seven samurai")[:2]
     assert [m.slug for m in movies] == ["seven-samurai", "seven-samurai-origins-and-influences"]
     _, url, kwargs = client.session.calls[0]
     assert url == SEARCH_URL
@@ -79,9 +79,10 @@ def test_cli_search_json(monkeypatch, capsys):
         {("GET", SEARCH_URL): FakeResponse(200, load_fixture("search_seven_samurai.html"))}
     )
     monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
-    main(["search", "seven samurai", "--limit", "3"])
+    main(["search", "seven samurai", "--page-size", "3"])
     body = json.loads(capsys.readouterr().out)
     assert body["status"] == "ok"
+    assert set(body) == {"status", "movies", "next_page_token"}
     assert len(body["movies"]) == 3
     assert body["movies"][0]["slug"] == "seven-samurai"
     assert "tmdb_id" not in body["movies"][0]
