@@ -12,4 +12,5 @@ The PyPI name `lbx` is taken by an unrelated project (checked 2026-12-23), so Py
 distribution name; the command can stay `lbx`. That project also installs under the name `lbx`, so
 `uv tool install lbx` gets the wrong program.
 
-Unknown that settles it: whether the repo goes public. If only your own machines use it, the git install is enough and this can drop to a README note.
+Unknown that settles it: whether the repo goes public. If only your own machines use it, the git install
+is enough and this can drop to a README note.
