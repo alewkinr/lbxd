@@ -2,7 +2,7 @@
 
 Notable changes to `lbx`, newest first. Versions follow [semantic versioning](https://semver.org);
 before 1.0 a minor version can break the output contract
-([docs/output-contract.md](docs/output-contract.md)).
+([README.md](README.md#stability)).
 
 ## 0.1.0 (unreleased)
 
@@ -26,7 +26,7 @@ before 1.0 a minor version can break the output contract
 - List cache: `watchlist list` and `diary list` reuse a read for 15 minutes, and `lbx` writes update
   it. A fresh export can also answer `watchlist list`. `--refresh` reads from Letterboxd.
 - An agent skill in `skills/lbx/`.
-- `docs/output-contract.md`, with tests that pin it.
+- The README documents every output field, error and stability rule, and tests pin them.
 
 ### Fixed
 

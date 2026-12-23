@@ -8,7 +8,7 @@ This file is for working on `lbx`. To use `lbx` as a tool, read [skills/lbx/SKIL
 - Output contract: each command emits one JSON object via `lbx.output.emit` (stdout, exit 0)
   or raises an `LbxError` subclass (stderr JSON, exit code from the class). Never print
   anything else, never prompt, never put secrets or full response headers in output.
-  `docs/output-contract.md` is the authority on fields and exit codes, pinned by
+  `README.md` is the authority on fields and exit codes, pinned by
   `tests/test_contract.py`. A change to it also goes into `CHANGELOG.md` and the skill.
 - Layering: the `letterboxd/` package is the only code that knows Letterboxd URLs and HTML (`urls`,
   `parsers`, `session`, `client`); parsers are pure functions tested against fixtures. `cli.py` commands stay thin.

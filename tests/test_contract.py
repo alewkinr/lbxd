@@ -1,4 +1,4 @@
-"""Pins the output contract of docs/output-contract.md. A failure here means a change that
+"""Pins the output contract of README.md. A failure here means a change that
 callers can see: update the document, CHANGELOG.md and skills/lbx/SKILL.md along with the test.
 The fields of `profile` and `recommend-candidates` are pinned in test_profile.py, those of
 `export` in test_export.py."""
@@ -12,7 +12,7 @@ from lbx.cli import app
 from lbx.models import DiaryEntry, Movie
 from lbx.output import LbxError, Status
 
-DOCUMENT = (Path(__file__).parents[1] / "docs" / "output-contract.md").read_text()
+DOCUMENT = (Path(__file__).parents[1] / "README.md").read_text()
 
 COMMANDS = {
     "search": {"query", "--page-size", "--page-token"},
@@ -77,15 +77,14 @@ def test_record_fields():
 
 def test_the_document_names_every_command_option_and_error():
     rows = {
-        name: row
+        match.group(1): row
         for row in DOCUMENT.splitlines()
-        if (match := re.match(r"\| `([a-z -]+?)(?: [A-Z]+)?` \|", row))
-        for name in [match.group(1)]
+        if (match := re.match(r"\| `lbx ([a-z-]+(?: (?:list|add|remove))?)[ `]", row))
     }
     for name, parameters in COMMANDS.items():
         for option in parameters:
             if option.startswith("--"):
-                assert f"`{option}`" in rows[name], (name, option)
+                assert f"[{option}" in rows[name], (name, option)
         assert name in rows
     for code, exit_code in EXIT_CODES.items():
         assert f"| {exit_code} | `{code}` |" in DOCUMENT

@@ -60,23 +60,42 @@ Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd UR
 | `lbx profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
 | `lbx recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
 
-The fields of each record, the error shape and the stability rules are in
-[docs/output-contract.md](docs/output-contract.md).
+Every command prints one JSON object on one line. On success it is on stdout with `"status": "ok"`
+and stderr is empty; on failure see [Errors and exit codes](#errors-and-exit-codes). The global option
+`--max-wait SECONDS` goes before the command.
 
-`search`, `watchlist list`, `diary list` and `recommend-candidates` return one page of at most
-`--page-size` items. While `next_page_token` is not empty, more follow: repeat the command with
-`--page-token` set to it. The rules are under Paging in the output contract.
+### Paging
+
+`search` (10 items per page), `recommend-candidates` (20), `watchlist list` and `diary list` (100) page
+the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` changes the page size.
+
+- `next_page_token` is always present. While it is not empty, repeat the command with
+  `--page-token` set to it to get the next page. Empty means the end.
+- A page holds at most `--page-size` items. It can hold fewer, even none, before the end: only the
+  empty token marks the end.
+- A token is opaque: do not build, change or store it. Its format can change in any release.
+- A token belongs to the command, query and `--since` that produced it. `--page-size` may change
+  between pages.
+- Items added or removed between two calls do not make other items repeat or disappear. If `lbx`
+  cannot find its place in the changed list, it refuses the token.
+- A refused token is exit 2 with `details.variable` equal to `"--page-token"`: start again without
+  the token.
+- `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 
 Each page is read again from the top of its list. `watchlist list` and `diary list` do so from the
 15-minute list cache when it holds enough, and otherwise from Letterboxd; `search` sends one request
 and `recommend-candidates` asks TMDB again for every seed. One call with a larger `--page-size`
 therefore costs fewer requests than many small pages.
 
+### Saved data
+
 A list can come from saved data: the 15-minute list cache or, for the watchlist, the downloaded
 export (up to 24 hours old). The output does not say which. `--refresh` skips both and always
 reads from Letterboxd. Watchlist movies served from the export carry only `slug`, `title`,
 `year` and `url` (`directors` is empty and `letterboxd_id` is null); use `--refresh` when
 `letterboxd_id` matters (the live watchlist read does not provide `directors` either).
+
+### Diary add
 
 `diary add` uses today when `--date` is missing, takes a `--rating` of 0 to 5 in steps of 0.5 (0
 means unrated) and always leaves the review empty.
@@ -87,9 +106,10 @@ the call letterboxd.com's own diary form makes) and was verified against a real 
 (`tests/fixtures/save_diary_ok.json`). The watchlist and diary list scrapers are checked
 against synthetic fixtures in unit tests and against the site in the live tests below.
 
-Candidates Letterboxd does not know have `"slug": null` and `"letterboxd_match": false`;
-they cannot be added to the watchlist. Seeds are your highest-rated movies (4.0 or more,
-up to 20, most recent first), chosen internally.
+### Profile and candidates
+
+Candidates come from seeds: your highest-rated movies (4.0 or more,
+up to 20, most recent first).
 
 `profile` and `recommend-candidates` use the data export, which needs one Letterboxd
 request per movie the first time it is seen (two for a movie known only by its
@@ -97,6 +117,67 @@ request per movie the first time it is seen (two for a movie known only by its
 by default about 1 per second, see Rate limiting and backoff). The first run on a large
 history can take minutes, and longer when a throttle cooldown exceeds `--max-wait` (the run
 then exits 6 with `retry_after_seconds`); later runs use the movie cache.
+
+## Records
+
+### Movie
+
+```json
+{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
+ "directors": ["Akira Kurosawa"], "url": "https://letterboxd.com/film/seven-samurai/",
+ "letterboxd_id": "51716", "tmdb_id": 346}
+```
+
+- `year`, `url` and `letterboxd_id` can be `null`. `directors` can be empty: `watchlist list` never
+  fills it. `letterboxd_id` can be `null` in `watchlist list` when the list came from the export.
+- `slug` is `null` only for a candidate that Letterboxd does not know.
+- `tmdb_id` is present only for `movie --tmdb`, and only when Letterboxd has the id.
+
+### Diary entry
+
+```json
+{"movie": {"slug": "seven-samurai", "...": "..."}, "watched_on": "2024-05-12",
+ "rating": 4.5, "liked": true, "rewatch": false}
+```
+
+`rating` is 0.5 to 5.0, or `null` when unrated. `diary add` returns the `--rating` it was given, so
+`--rating 0` (unrated) comes back as `0`.
+
+### Profile
+
+```json
+{"counts": {"watched": 812, "rated": 640, "diary_entries": 590, "rewatches": 41,
+            "watchlist": 120},
+ "rating_distribution": {"0.5": 3, "4": 120, "4.5": 80, "5": 31},
+ "average_rating": 3.71,
+ "top_rated": [{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
+                "rating": 5.0}],
+ "recent_watches": [{"slug": "ran", "title": "Ran", "year": 1985,
+                     "watched_on": "2026-12-01", "rating": 4.5, "rewatch": false}],
+ "top_directors": [{"director": "Akira Kurosawa", "movies": 12}]}
+```
+
+`top_rated` and `recent_watches` hold at most 20 items, `top_directors` at most 10.
+`average_rating` is `null` without ratings. In the two movie lists `slug`, `year` and the `rating`
+of a watch can be `null`.
+
+### Candidate
+
+```json
+{"movie": {"slug": "yojimbo", "title": "Yojimbo", "year": 1961, "...": "..."},
+ "tmdb_id": 11878, "overview": "...", "genres": ["Action"], "vote_average": 8.0,
+ "because_of": ["seven-samurai"], "letterboxd_match": true, "on_watchlist": false}
+```
+
+`because_of` holds the slugs of your movies that led to the candidate. With
+`"letterboxd_match": false` the movie has no slug and cannot be added to the watchlist.
+`vote_average` can be `null`.
+
+### Export
+
+`path` is the directory with the extracted CSV files and `files` their names. `downloaded_at` is an
+ISO 8601 time. `cached` is `true` when no download was needed. `stale` is `true` when the account
+changed while the download was in flight.
 
 ## Rate limiting and backoff
 
@@ -136,10 +217,42 @@ page or timeouts. `lbx` acts like one polite browser and never works around a bl
 
 ## Errors and exit codes
 
-Failures print one JSON object to stderr, nothing to stdout, and exit with a code from 1 to 7; see
-the table in [docs/output-contract.md](docs/output-contract.md#errors). When `diary add` exits 1
-with `details.outcome` equal to `"unknown"`, check `lbx diary list --refresh` before retrying.
-Set `LBX_DEBUG=1` for the stack frames of an unexpected error (without messages) on stderr.
+Failures print one JSON object to stderr and nothing to stdout.
+
+```json
+{"status": "error", "error": {"code": "blocked", "message": "...", "details": {}}}
+```
+
+| Exit | `code` | Meaning |
+| --- | --- | --- |
+| 1 | `unexpected` | unexpected error, or a `diary add` with an unknown outcome |
+| 2 | `usage` | wrong arguments or settings |
+| 3 | `auth` | missing credentials or a failed login |
+| 4 | `not_found` | no search results, or an unknown movie |
+| 5 | `upstream_changed` | expected markup or fields are missing; `lbx` needs a fix |
+| 6 | `blocked` | blocked, rate-limited or a network failure |
+| 7 | `rejected` | Letterboxd rejected the action |
+
+`details` is always an object and can be empty. These keys are part of the contract; any other key
+is a debugging aid.
+
+| Key | When | Meaning |
+| --- | --- | --- |
+| `retry_after_seconds` | exit 6, when known | whole seconds to wait before the next `lbx` call |
+| `outcome` | exit 1 from `diary add` | `"unknown"`: the entry may have been saved, so check before retrying |
+| `messages` | exit 7 | list of the messages Letterboxd gave; an item is text or an object |
+| `variable` | exits 2 and 3, when a variable is the cause | the environment variable or option to fix |
+
+When `diary add` exits 1 with `outcome` equal to `"unknown"`, check `lbx diary list --refresh` before
+retrying. `LBX_DEBUG=1` adds the stack frames of an unexpected error (without messages) on stderr before
+the error object.
+
+## Stability
+
+From 1.0 on, a breaking change to commands, options, output fields or exit codes needs a new major
+version; before that, `CHANGELOG.md` lists each one. Removing or renaming any of them, or changing a type
+or a meaning, is breaking. New commands, options, fields and `details` keys are not, so ignore what you do
+not know. Never parse `message`.
 
 ## Caches
 

@@ -375,7 +375,7 @@ SAMPLE_SLUGS = {
 }
 
 
-# The exact output fields (docs/output-contract.md).
+# The exact output fields (README.md).
 PROFILE_FIELDS = {
     "status",
     "counts",
