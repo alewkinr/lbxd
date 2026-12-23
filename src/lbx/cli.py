@@ -131,8 +131,8 @@ def watchlist_list(
     """List the watchlist."""
     page = PageRequest.parse(page_size, page_token, "watchlist")
     client = make_client(authenticated=True)
-    read = client.watchlist_read(page.end, refresh, watchlist_offline(client))
-    movies, token = page.cut(read.items, lambda m: m.slug)
+    found = client.watchlist_read(page.end, refresh, watchlist_offline(client))
+    movies, token = page.cut(found, lambda m: m.slug)
     emit({"movies": [m.to_dict() for m in movies], "next_page_token": token})
 
 
@@ -163,8 +163,8 @@ def diary_list(
 ) -> None:
     """List diary entries, newest first."""
     page = PageRequest.parse(page_size, page_token, "diary", since)
-    read = make_client(authenticated=True).diary_read(since, page.end, refresh)
-    entries, token = page.cut(read.items, lambda e: (e.movie.slug, e.watched_on))
+    found = make_client(authenticated=True).diary_read(since, page.end, refresh)
+    entries, token = page.cut(found, lambda e: (e.movie.slug, e.watched_on))
     emit({"entries": [e.to_dict() for e in entries], "next_page_token": token})
 
 

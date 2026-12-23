@@ -65,8 +65,15 @@ def make_client(tmp_path, extra=None):
     return LetterboxdClient("alice", "pw", session=session, account_dir=tmp_path), session
 
 
-def slugs(read):
-    return [getattr(i, "slug", None) or i.movie.slug for i in read.items]
+def slugs(items):
+    return [getattr(i, "slug", None) or i.movie.slug for i in items]
+
+
+def sends(session, read):
+    """Whether `read()` asked Letterboxd (a read served from saved data sends nothing)."""
+    before = len(session.calls)
+    read()
+    return len(session.calls) > before
 
 
 # --- models ------------------------------------------------------------------------
@@ -89,11 +96,9 @@ def test_from_dict_round_trips():
 def test_second_read_is_served_from_cache_without_requests(tmp_path, clock):
     client, session = make_client(tmp_path)
     first = client.watchlist_read(10)
-    assert first.source == "live" and first.as_of == listcache.iso(T0)
     calls = len(session.calls)
     clock["now"] += 60
     second = client.watchlist_read(10)
-    assert second.source == "cache" and second.as_of == listcache.iso(T0)
     assert slugs(second) == slugs(first) == ["seven-samurai", "ran", "stalker"]
     assert len(session.calls) == calls
 
@@ -102,62 +107,68 @@ def test_expiry_refetches(tmp_path, clock):
     client, session = make_client(tmp_path)
     client.watchlist_read(10)
     clock["now"] += listcache.TTL + 1
-    again = client.watchlist_read(10)
-    assert again.source == "live" and session.count("GET", WL1) == 2
+    client.watchlist_read(10)
+    assert session.count("GET", WL1) == 2
 
 
 def test_refresh_bypasses_and_restores_the_cache(tmp_path, clock):
     client, session = make_client(tmp_path)
     client.watchlist_read(10)
     clock["now"] += 30
-    assert client.watchlist_read(10, refresh=True).source == "live"
+    client.watchlist_read(10, refresh=True)
     assert session.count("GET", WL1) == 2
-    assert client.watchlist_read(10).as_of == listcache.iso(T0 + 30)
+    clock["now"] = T0 + listcache.TTL + 1  # only the refreshed read is still fresh
+    assert not sends(session, lambda: client.watchlist_read(10))
 
 
 def test_prefix_serves_requests_up_to_one_less_than_stored(tmp_path, clock):
     client, session = make_client(tmp_path)
-    assert len(client.watchlist_read(1).items) == 2  # fetched limit + 1 = 2, cut off
-    assert client.watchlist_read(1).source == "cache"
-    assert client.watchlist_read(2).source == "live"  # needs 3 > what the prefix proves
+    assert len(client.watchlist_read(1)) == 2  # fetched limit + 1 = 2, cut off
+    assert not sends(session, lambda: client.watchlist_read(1))
+    assert sends(session, lambda: client.watchlist_read(2))  # needs 3 > what the prefix proves
     assert session.count("GET", WL1) == 2
 
 
 def test_default_sized_read_serves_a_later_default_read(tmp_path, clock):
     client, session = make_client(tmp_path)
     many = [Movie(f"m{i}", f"M{i}", 2000, [], None, str(i)) for i in range(101)]
-    client.watchlist_list = lambda n: many[:n]  # type: ignore[method-assign]
-    assert len(client.watchlist_read(100).items) == 101
-    again = client.watchlist_read(100)
-    assert again.source == "cache" and len(again.items) == 101
+    fetches = []
+    client.watchlist_list = lambda n: fetches.append(n) or many[:n]  # type: ignore[method-assign]
+    assert len(client.watchlist_read(100)) == 101
+    assert len(client.watchlist_read(100)) == 101
+    assert fetches == [101]  # the second read came from the cache
     assert session.count("GET", WL1) == 0
 
 
 def test_since_read_is_a_prefix_not_the_complete_diary(tmp_path, clock):
     client, session = make_client(tmp_path)
     since = client.diary_read("2024-04-30", 10)
-    assert slugs(since) == ["seven-samurai", "ran"] and since.source == "live"
-    assert client.diary_read("2024-04-30", 10).source == "cache"
-    assert client.diary_read("2024-05-01", 10).source == "cache"  # inside the covered window
-    assert client.diary_read("2024-05-12", 10).source == "cache"
-    full = client.diary_read(None, 10)  # needs more than the since read proved
-    assert full.source == "live" and len(full.items) == 4
-    assert client.diary_read("2024-04-30", 10).source == "cache"
-    assert client.diary_read(None, 10).source == "cache"  # now complete
+    assert slugs(since) == ["seven-samurai", "ran"]
+    assert not sends(session, lambda: client.diary_read("2024-04-30", 10))
+    assert not sends(
+        session, lambda: client.diary_read("2024-05-01", 10)
+    )  # inside the covered window
+    assert not sends(session, lambda: client.diary_read("2024-05-12", 10))
+    before = session.count("GET", DI1)
+    assert len(client.diary_read(None, 10)) == 4  # needs more than the since read proved
+    assert session.count("GET", DI1) == before + 1
+    assert not sends(session, lambda: client.diary_read("2024-04-30", 10))
+    assert not sends(session, lambda: client.diary_read(None, 10))  # now complete
 
 
 def test_since_applies_to_a_complete_cached_list(tmp_path, clock):
     client, session = make_client(tmp_path)
     client.diary_read(None, 10)
     narrowed = client.diary_read("2024-04-30", 10)
-    assert narrowed.source == "cache" and slugs(narrowed) == ["seven-samurai", "ran"]
+    assert slugs(narrowed) == ["seven-samurai", "ran"]
     assert slugs(client.diary_read(None, 1)) == ["seven-samurai", "ran"]  # limit + 1
+    assert session.count("GET", DI1) == 1
 
 
 def test_since_read_cut_by_the_limit_does_not_claim_coverage(tmp_path, clock):
-    client, _ = make_client(tmp_path)
+    client, session = make_client(tmp_path)
     client.diary_read("2020-01-01", 1)  # stops at the limit, not at the window
-    assert client.diary_read("2020-01-01", 3).source == "live"
+    assert sends(session, lambda: client.diary_read("2020-01-01", 3))
 
 
 def test_corrupt_cache_file_is_a_miss(tmp_path, clock):
@@ -166,25 +177,24 @@ def test_corrupt_cache_file_is_a_miss(tmp_path, clock):
     path.parent.mkdir()
     for junk in ("{not json", "[]", '{"version": 1, "items": "x"}', '{"version": 9}'):
         path.write_text(junk)
-        assert client.watchlist_read(10).source == "live"
-    assert client.watchlist_read(10).source == "cache"  # the live read repaired it
+        assert sends(session, lambda: client.watchlist_read(10))
+    assert not sends(session, lambda: client.watchlist_read(10))  # the live read repaired it
 
 
 def test_malformed_cached_items_fall_back_to_live(tmp_path, clock):
-    client, _ = make_client(tmp_path)
+    client, session = make_client(tmp_path)
     client.watchlist_read(10)
     path = tmp_path / "lists" / "watchlist.json"
     data = json.loads(path.read_text())
     data["items"] = [{"slug": "x"}]
     path.write_text(json.dumps(data))
-    assert client.watchlist_read(10).source == "live"
+    assert sends(session, lambda: client.watchlist_read(10))
 
 
 def test_unwritable_cache_does_not_break_reads(tmp_path, clock):
     (tmp_path / "lists").write_text("a file where the directory should be")
     client, _ = make_client(tmp_path)
-    read = client.watchlist_read(10)
-    assert read.source == "live" and len(read.items) == 3
+    assert len(client.watchlist_read(10)) == 3
 
 
 def test_no_account_dir_means_no_cache(tmp_path, clock, monkeypatch):
@@ -197,8 +207,8 @@ def test_no_account_dir_means_no_cache(tmp_path, clock, monkeypatch):
     )
     client = LetterboxdClient("alice", "pw", session=session)
     client._account_dir = None
-    assert client.watchlist_read(5).source == "live"
-    assert client.watchlist_read(5).source == "live"
+    assert sends(session, lambda: client.watchlist_read(5))
+    assert sends(session, lambda: client.watchlist_read(5))
 
 
 # --- generation --------------------------------------------------------------------
@@ -213,7 +223,7 @@ def test_fetch_superseded_by_a_write_is_not_stored(tmp_path, clock):
         return [Movie("ran", "Ran", 1985, [], None, "1")]
 
     client.watchlist_list = fetch  # type: ignore[method-assign]
-    assert client.watchlist_read(5).source == "live"
+    assert slugs(client.watchlist_read(5)) == ["ran"]
     assert cache.serve(6) is None
     assert cache.store([], complete=True, since=None, generation=cache.snapshot()[0])
 
@@ -236,7 +246,7 @@ def test_watchlist_add_prepends_and_dedupes(tmp_path, clock):
     client.watchlist_read(10)
     client.watchlist_add("seven-samurai")
     after = client.watchlist_read(10)
-    assert after.source == "cache" and slugs(after) == ["seven-samurai", "ran"]
+    assert slugs(after) == ["seven-samurai", "ran"]  # a fetch would return only "ran"
     client.watchlist_add("seven-samurai")  # already cached: moves to the front, no duplicate
     assert slugs(client.watchlist_read(10)) == ["seven-samurai", "ran"]
 
@@ -246,7 +256,7 @@ def test_watchlist_remove_drops_the_movie(tmp_path, clock):
     client.watchlist_read(10)
     client.watchlist_remove("seven-samurai")
     after = client.watchlist_read(10)
-    assert after.source == "cache" and slugs(after) == ["ran", "stalker"]
+    assert slugs(after) == ["ran", "stalker"]
     assert session.count("GET", WL1) == 1
 
 
@@ -255,8 +265,8 @@ def test_diary_add_clears_both_caches(tmp_path, clock):
     client.watchlist_read(10)
     client.diary_read(None, 10)
     client.diary_add("seven-samurai")
-    assert client.watchlist_read(10).source == "live"
-    assert client.diary_read(None, 10).source == "live"
+    assert sends(session, lambda: client.watchlist_read(10))
+    assert sends(session, lambda: client.diary_read(None, 10))
 
 
 def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock):
@@ -265,14 +275,14 @@ def test_unknown_outcome_diary_add_clears_both_list_caches(tmp_path, clock):
     def timeout(_session):
         raise Timeout("timed out")
 
-    client, _ = make_client(tmp_path, {("POST", SAVE_URL): timeout})
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): timeout})
     client.watchlist_read(10)
     client.diary_read(None, 10)
     with pytest.raises(LbxError) as exc:
         client.diary_add("seven-samurai")
     assert exc.value.details["outcome"] == "unknown"
-    assert client.diary_read(None, 10).source == "live"
-    assert client.watchlist_read(10).source == "live"  # the entry may have unlisted it
+    assert sends(session, lambda: client.diary_read(None, 10))
+    assert sends(session, lambda: client.watchlist_read(10))  # the entry may have unlisted it
 
 
 def test_failing_cache_write_does_not_fail_a_saved_write(tmp_path, clock, monkeypatch):
@@ -331,8 +341,10 @@ def test_a_corrupt_cache_is_repaired_by_the_next_live_read(tmp_path, clock):
     data = json.loads(path.read_text())
     data["items"] = [{"slug": "x"}]
     path.write_text(json.dumps(data))
-    assert client.watchlist_read(10).source == "live"
-    assert client.watchlist_read(10).source == "cache"  # the live read overwrote the bad entry
+    assert sends(session, lambda: client.watchlist_read(10))
+    assert not sends(
+        session, lambda: client.watchlist_read(10)
+    )  # the live read overwrote the bad entry
 
 
 def test_saved_cache_file_is_private_and_leaves_no_temp_file(tmp_path, clock):
@@ -440,10 +452,9 @@ def test_an_oversized_integer_timestamp_is_a_miss(tmp_path):
 
 def test_a_newer_export_wins_over_a_valid_cached_prefix(tmp_path, clock):
     client, _ = make_client(tmp_path)
-    assert client.watchlist_read(5).source == "live"  # fills the cache
+    assert len(client.watchlist_read(5)) == 3  # fills the cache
     movie = Movie("ran", "Ran", 1985, [], None, "1")
-    read = client.watchlist_read(5, offline=lambda newest: ([movie], T0 + 5))
-    assert read.source == "export"
+    assert client.watchlist_read(5, offline=lambda newest: ([movie], T0 + 5)) == [movie]
 
 
 def test_a_stored_time_in_the_future_is_overwritten_by_a_live_read(tmp_path):

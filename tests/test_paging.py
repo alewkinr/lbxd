@@ -110,15 +110,10 @@ class FakeClient:
         self.watchlist, self.diary = list(watchlist), list(diary)
 
     def watchlist_read(self, limit, refresh=False, offline=None):
-        return _Read(self.watchlist[: limit + 1])
+        return self.watchlist[: limit + 1]
 
     def diary_read(self, since, limit, refresh=False):
-        return _Read([e for e in self.diary if not since or e.watched_on >= since][: limit + 1])
-
-
-class _Read:
-    def __init__(self, items):
-        self.items = items
+        return [e for e in self.diary if not since or e.watched_on >= since][: limit + 1]
 
 
 def test_cli_watchlist(monkeypatch, capsys):

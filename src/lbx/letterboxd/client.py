@@ -40,7 +40,7 @@ from lbx.letterboxd.session import (
     sidebar_logged_out,
 )
 from lbx.letterboxd.urls import BASE_URL, SHORT_HOST, short_url, slug_from_url
-from lbx.listcache import ListCache, ListRead
+from lbx.listcache import ListCache
 from lbx.models import DiaryEntry, Movie
 from lbx.output import (
     AuthError,
@@ -160,7 +160,7 @@ class LetterboxdClient(LetterboxdSession):
         since: str | None,
         refresh: bool,
         offline: Callable[[float | None], tuple[list[T], float] | None] | None = None,
-    ) -> ListRead[T]:
+    ) -> list[T]:
         """Up to `limit + 1` items, from the list cache when it can serve them."""
         want = limit + 1
         cache = self._list_cache(name)
@@ -185,10 +185,10 @@ class LetterboxdClient(LetterboxdSession):
                 # the cached list is older than the export: a later write must not
                 # patch it and bring back a view without the movies the export showed
                 self._cache_update(name, lambda c: c.drop_if_older(as_of))
-            return ListRead(items[:want], "export", listcache.iso(as_of))
+            return items[:want]
         if hit is not None:
             try:
-                return ListRead([decode(i) for i in hit[0]], "cache", listcache.iso(hit[1]))
+                return [decode(i) for i in hit[0]]
             except (KeyError, TypeError, ValueError):
                 pass  # undecodable entries: read live, which overwrites them
         fetched_at = listcache.now()  # before the fetch: a slow read must not look newer
@@ -203,14 +203,14 @@ class LetterboxdClient(LetterboxdSession):
                     generation=generation,
                     fetched_at=fetched_at,
                 )
-        return ListRead(items, "live", listcache.iso(fetched_at))
+        return items
 
     def watchlist_read(
         self,
         limit: int,
         refresh: bool = False,
         offline: Callable[[float | None], tuple[list[Movie], float] | None] | None = None,
-    ) -> ListRead[Movie]:
+    ) -> list[Movie]:
         """Up to `limit + 1` watchlist movies (the extra one tells the list was cut).
 
         `offline(newest)` may serve the list without requests (see `lbx.exportread`)."""
@@ -227,9 +227,7 @@ class LetterboxdClient(LetterboxdSession):
             offline,
         )
 
-    def diary_read(
-        self, since: str | None, limit: int, refresh: bool = False
-    ) -> ListRead[DiaryEntry]:
+    def diary_read(self, since: str | None, limit: int, refresh: bool = False) -> list[DiaryEntry]:
         """Up to `limit + 1` diary entries on/after `since` (newest first)."""
         if since is not None:
             validate_date(since)

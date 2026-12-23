@@ -12,10 +12,8 @@ from __future__ import annotations
 import json
 import math
 import time
-from dataclasses import dataclass
-from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any
 
 from lbx import filelock
 
@@ -27,22 +25,6 @@ DIARY = "diary"
 
 def now() -> float:
     return time.time()
-
-
-def iso(timestamp: float) -> str:
-    return datetime.fromtimestamp(timestamp, UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-Source = Literal["live", "cache", "export"]
-
-
-@dataclass
-class ListRead[T]:
-    """Up to `limit + 1` items plus where they came from and when the data was fetched."""
-
-    items: list[T]
-    source: Source
-    as_of: str
 
 
 def _entry_date(item: dict[str, Any]) -> str | None:

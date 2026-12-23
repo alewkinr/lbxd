@@ -328,6 +328,8 @@ EXPORT_ROWS = (
     "2024-05-01,Yojimbo,1961,https://boxd.it/2bfy\n"
     "2023-03-02,Stalker,1979,https://boxd.it/2bdk\n"
 )
+EXPORTED = ["yojimbo", "ran", "stalker"]  # the slugs of EXPORT_ROWS, newest added first
+LIVE = ["stalker"]  # what `live_routes` serves
 KNOWN = {"2b0k": "ran", "2bfy": "yojimbo", "2bdk": "stalker"}
 
 
@@ -363,9 +365,10 @@ def know(tmp_path, ids=KNOWN, *, shared=True):
     cache.close()
 
 
-def export_read(client, **kw):
-    """`watchlist_read(10)` the way the CLI wires it, with the export as offline source."""
-    return client.watchlist_read(10, offline=watchlist_offline(client), **kw)
+def export_read(client, limit=10, **kw):
+    """The slugs of `watchlist_read` wired like in the CLI, with the export as offline source."""
+    read = client.watchlist_read(limit, offline=watchlist_offline(client), **kw)
+    return [m.slug for m in read]
 
 
 def live_routes():
@@ -375,23 +378,21 @@ def live_routes():
 
 
 def test_fresh_fully_resolved_export_serves_with_zero_requests(tmp_path, clock):
-    when = install(tmp_path)
+    install(tmp_path)
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    read = export_read(client)
+    read = client.watchlist_read(10, offline=watchlist_offline(client))
     assert session.calls == []
-    assert read.source == "export"
-    assert read.as_of == listcache.iso(when.timestamp())
-    assert [m.slug for m in read.items] == ["yojimbo", "ran", "stalker"]  # newest added first
-    assert read.items[0].title == "Yojimbo" and read.items[0].year == 1961
-    assert read.items[0].url == "https://letterboxd.com/film/yojimbo/"
+    assert [m.slug for m in read] == EXPORTED
+    assert read[0].title == "Yojimbo" and read[0].year == 1961
+    assert read[0].url == "https://letterboxd.com/film/yojimbo/"
 
 
 def test_mapping_known_only_in_account_short_ids_counts_as_resolved(tmp_path, clock):
     install(tmp_path)
     know(tmp_path, shared=False)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client).source == "export"
+    assert export_read(client) == EXPORTED
     assert session.calls == []
 
 
@@ -399,8 +400,7 @@ def test_one_unresolved_short_link_falls_back_to_live(tmp_path, clock):
     install(tmp_path)
     know(tmp_path, {"2b0k": "ran", "2bfy": "yojimbo"})
     client, session = make_client(tmp_path, live_routes())
-    read = export_read(client)
-    assert read.source == "live" and session.count("GET", PAGE1) == 1
+    assert export_read(client) == LIVE and session.count("GET", PAGE1) == 1
 
 
 @pytest.mark.parametrize("case", ["stale", "old", "no_csv", "no_export"])
@@ -414,7 +414,7 @@ def test_unusable_export_falls_back_to_live(tmp_path, clock, case):
         export.mark_stale(tmp_path)
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client).source == "live"
+    assert export_read(client) == LIVE
     assert session.count("GET", PAGE1) == 1
 
 
@@ -422,32 +422,26 @@ def test_export_older_than_a_recent_refresh_is_not_used(tmp_path, clock):
     install(tmp_path, age=timedelta(minutes=30))
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client, refresh=True).source == "live"
+    assert export_read(client, refresh=True) == LIVE
     assert session.count("GET", PAGE1) == 1
     clock["now"] += 20 * 60  # the cached read has expired, the export is still older
-    read = export_read(client)
-    assert read.source == "live" and session.count("GET", PAGE1) == 2
+    assert export_read(client) == LIVE and session.count("GET", PAGE1) == 2
 
 
 def test_refresh_never_uses_the_export(tmp_path, clock):
     install(tmp_path)
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client, refresh=True).source == "live"
+    assert export_read(client, refresh=True) == LIVE
 
 
 def test_export_result_is_not_stored_in_the_list_cache(tmp_path, clock):
     when = install(tmp_path)
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    first = client.watchlist_read(2, offline=watchlist_offline(client))
-    assert first.source == "export" and len(first.items) == 3  # limit + 1: cut is visible
+    assert export_read(client, limit=1) == EXPORTED[:2]  # limit + 1: the cut is visible
     clock["now"] = when.timestamp() + 60
-    second = client.watchlist_read(
-        10, offline=watchlist_offline(client)
-    )  # served from the export again, never from the cache
-    assert second.source == "export" and second.as_of == first.as_of
-    assert [m.slug for m in second.items] == ["yojimbo", "ran", "stalker"]
+    assert export_read(client) == EXPORTED  # from the export again, never from the cache
     assert session.calls == []
     assert not (tmp_path / "lists" / "watchlist.json").exists()  # thinner than a live read
 
@@ -456,10 +450,9 @@ def test_expired_export_cache_is_served_from_the_export_again(tmp_path, clock):
     install(tmp_path)
     know(tmp_path)
     client, session = make_client(tmp_path, live_routes())
-    first = export_read(client)
+    assert export_read(client) == EXPORTED
     clock["now"] += 3600
-    again = export_read(client)
-    assert again.source == "export" and again.as_of == first.as_of
+    assert export_read(client) == EXPORTED
     assert session.calls == []
 
 
@@ -472,7 +465,7 @@ def test_unwritable_list_cache_still_serves_the_export(tmp_path, clock, monkeypa
 
     monkeypatch.setattr(ListCache, "store", broken)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client).source == "export"
+    assert export_read(client) == EXPORTED
 
 
 def test_unreadable_movie_database_falls_back_to_live(tmp_path, clock, monkeypatch):
@@ -483,7 +476,7 @@ def test_unreadable_movie_database_falls_back_to_live(tmp_path, clock, monkeypat
 
     monkeypatch.setattr(moviecache, "movies_db_path", broken)
     client, session = make_client(tmp_path, live_routes())
-    assert export_read(client).source == "live"
+    assert export_read(client) == LIVE
 
 
 def test_anonymous_client_has_no_export_path(tmp_path, clock):
@@ -496,8 +489,8 @@ def test_diary_never_uses_the_export(tmp_path, clock):
     know(tmp_path)
     routes = base_routes({("GET", DIARY_PAGE): FakeResponse(200, load_fixture("diary_page1.html"))})
     client, session = make_client(tmp_path, routes)
-    read = client.diary_read(None, 2)
-    assert read.source == "live" and session.count("GET", DIARY_PAGE) == 1
+    client.diary_read(None, 2)
+    assert session.count("GET", DIARY_PAGE) == 1
 
 
 def test_same_day_export_rows_come_newest_first_like_the_live_list(tmp_path, clock):
@@ -508,10 +501,7 @@ def test_same_day_export_rows_come_newest_first_like_the_live_list(tmp_path, clo
     install(tmp_path, rows=rows)
     know(tmp_path)
     client, _ = make_client(tmp_path, live_routes())
-    assert [m.slug for m in export_read(client).items] == [
-        "ran",
-        "stalker",
-    ]
+    assert export_read(client) == ["ran", "stalker"]
 
 
 def test_a_failed_watchlist_write_may_have_applied_so_cache_and_export_go_stale(tmp_path, clock):
@@ -528,7 +518,9 @@ def test_a_failed_watchlist_write_may_have_applied_so_cache_and_export_go_stale(
     with pytest.raises(Timeout):
         client.watchlist_add("seven-samurai")
     client.budget = Budget(3600)  # the two timeouts started a long shared cooldown
-    assert export_read(client).source == "live"  # the cached list was dropped
+    before = session.count("GET", PAGE1)
+    export_read(client)
+    assert session.count("GET", PAGE1) == before + 1  # the cached list was dropped
 
 
 def test_a_write_overlapping_another_write_drops_the_cached_list(tmp_path, clock):
@@ -563,7 +555,7 @@ def test_an_export_served_read_drops_the_older_cached_list(tmp_path, clock):
         fetched_at=when.timestamp() - 60,
     )
     clock["now"] = when.timestamp() + 1
-    assert export_read(client).source == "export"
+    assert export_read(client) == EXPORTED
     assert cache.serve(1) is None
 
 
