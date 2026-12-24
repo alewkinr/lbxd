@@ -272,6 +272,7 @@ def _fail_renames(monkeypatch, *failing):
 
 def test_failed_rename_restores_the_previous_export_under_the_lock(tmp_path, monkeypatch):
     installed(tmp_path)
+    stamp = (tmp_path / "export.started").read_text()
     held, real = [], export._locked
 
     @contextlib.contextmanager
@@ -287,6 +288,7 @@ def test_failed_rename_restores_the_previous_export_under_the_lock(tmp_path, mon
     with pytest.raises(OSError):
         export.install_export(tmp_path, make_zip({"watched.csv": HEADER}))
     assert held == [True]
+    assert (tmp_path / "export.started").read_text() == stamp
     assert sorted(p.name for p in tmp_path.iterdir()) == ["export", "export.lock", "export.started"]
 
 

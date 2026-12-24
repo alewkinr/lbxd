@@ -208,7 +208,6 @@ def install_export(
                 if started is not None and _stale_since(account_dir, started):
                     meta["stale"] = True
                 (tmp / META_NAME).write_text(json.dumps(meta))
-                (account_dir / STARTED_NAME).write_text(began.isoformat())
                 if target.exists():
                     os.replace(target, old)
                 try:
@@ -217,11 +216,14 @@ def install_export(
                     if old.exists():  # still under the lock: readers never miss the export
                         os.replace(old, target)
                     raise
+                # last: the stamp of a failed install would outrank other downloads
+                (account_dir / STARTED_NAME).write_text(began.isoformat())
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
             raise
-        # only after a successful install: a failed restore leaves the previous export here
-        shutil.rmtree(old, ignore_errors=True)
+        finally:
+            if target.exists():  # else the restore failed too, and `old` is the only copy
+                shutil.rmtree(old, ignore_errors=True)
     return meta
 
 
