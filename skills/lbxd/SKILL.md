@@ -1,6 +1,6 @@
 ---
 name: lbxd
-description: Read and change the Letterboxd account of the user with the lbxd CLI. Find movies, show the watchlist, diary, ratings and taste profile, and get data for movie recommendations. Use this skill when the user asks what they watched or want to watch. Use it when the user wants to log, rate, add or remove a movie, or wants movie recommendations. Use it also when the user does not name Letterboxd or lbxd.
+description: Read and change the Letterboxd account of the user with the lbxd CLI. Find movies, show the watchlist, diary, ratings and taste profile, and get data for movie recommendations. Use this skill when the user asks what they watched or want to watch. Use it when the user wants to log, rate, add or remove a movie, or wants movie recommendations. Use it also when the user does not name Letterboxd or lbxd. Do not use it for general questions about movies, such as plot, cast or showtimes, or when the user names a different tracker, such as Trakt or IMDb.
 compatibility: The `lbxd` program must be on PATH. Account commands use LBXD_USERNAME and LBXD_PASSWORD. The recommend-candidates command also uses TMDB_API_KEY.
 ---
 
@@ -148,20 +148,30 @@ Thus, make sure that the data is correct before you run the command.
 The result is unknown if `error.code` is `unknown_outcome`.
 
 1. Do not run `diary add` again.
-2. Read the diary from Letterboxd:
+2. Read the diary from Letterboxd. For `--since`, use the date of the entry. This is the date of today if
+   you did not use `--date`:
 
    ```bash
-   lbxd diary list --refresh
+   lbxd diary list --since 2026-12-20 --page-size 500 --refresh
    ```
 
 3. Find the movie and the date in `entries`.
-4. If the entry is there, tell the user that the command was successful.
-5. If the entry is not there, tell the user. Ask the user before you try again.
+4. If the entry is not there and `next_page_token` is not empty, get more items.
+   Do this until you find the entry or `next_page_token` is empty.
+5. If the entry is there, tell the user that the command was successful.
+6. If the entry is not on any page, tell the user. Ask the user before you try again.
 
 ## Recommend movies
 
-The first run can take some minutes if the user has a large history. Set a long timeout.
-Do not stop the command or start it again.
+The first run of `profile` or `recommend-candidates` is slow if the user has a large history. `lbxd` reads
+each movie from Letterboxd one time, and this takes 1 to 2 seconds for each movie. For 800 movies, the
+command takes 13 to 27 minutes. Subsequent runs are fast.
+
+- Before the first run, tell the user that it can take a long time.
+- Run the command in the background, or set a timeout that is sufficiently long.
+- Do not start a second `lbxd` command before the first command is complete.
+- If the command stops before it is complete, run it again. `lbxd` keeps the movies that it read.
+  If the exit code is 6, obey the section "Exit code 6" first.
 
 1. If the user changed data on the website, get a new export.
    This is not necessary after a change with `lbxd`. `lbxd` then gets a new export automatically.
@@ -232,7 +242,7 @@ Then use the exit code to find the correct step.
 | `lbxd diary list` | Show the diary. The newest entry is first. | `entries`, `next_page_token` |
 | `lbxd diary add ran` | Add a diary entry. | `movie`, `watched_on`, `rating`, `liked`, `rewatch` |
 | `lbxd export` | Download the account export. `lbxd` keeps it for 24 hours. | `path`, `files`, `cached`, `stale` |
-| `lbxd profile` | Show the taste profile. | `counts`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
+| `lbxd profile` | Show the taste profile. | `counts`, `rating_distribution`, `average_rating`, `top_rated`, `recent_watches`, `top_directors` |
 | `lbxd recommend-candidates` | Show movies that the user did not watch. The default page size is 20. | `candidates`, `next_page_token` |
 
 ## Environment variables
