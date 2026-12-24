@@ -18,7 +18,7 @@ before 1.0 a minor version can break the output contract
   `watchlist list` and `diary list`.
 - `error.details` no longer has `outcome`, `variable` and `messages`. `error.message` names what to fix
   and gives the reason of Letterboxd, and an unknown `diary add` result has the code `unknown_outcome`,
-  now also after a server error (HTTP 5xx).
+  now also after a server error (HTTP 5xx) or an unreadable answer.
 
 ### Added
 

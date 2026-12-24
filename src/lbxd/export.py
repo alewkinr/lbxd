@@ -89,7 +89,7 @@ def _flagged_stale(account_dir: Path, meta: ExportMeta) -> bool:
     flagged = _read_stamp(account_dir / STALE_MARKER)
     if flagged is None:
         return False
-    began = _read_stamp(account_dir / STARTED_NAME)
+    began = _read_stamp(export_dir(account_dir) / STARTED_NAME)
     if began is None:
         try:
             began = datetime.fromisoformat(str(meta["downloaded_at"]))
@@ -198,7 +198,7 @@ def install_export(
                 (tmp / name).write_bytes(archive.read(info))
             with _locked(account_dir, exclusive=True):
                 began = started or now or datetime.now(UTC)
-                installed = _read_stamp(account_dir / STARTED_NAME)
+                installed = _read_stamp(export_dir(account_dir) / STARTED_NAME)
                 newer = read_meta(account_dir) if installed and installed > began else None
                 if newer is not None:
                     # a download that began later already landed (a concurrent forced
@@ -208,17 +208,21 @@ def install_export(
                 if started is not None and _stale_since(account_dir, started):
                     meta["stale"] = True
                 (tmp / META_NAME).write_text(json.dumps(meta))
-                (account_dir / STARTED_NAME).write_text(began.isoformat())
+                (tmp / STARTED_NAME).write_text(began.isoformat())  # swapped in with the export
                 if target.exists():
                     os.replace(target, old)
-                os.replace(tmp, target)
+                try:
+                    os.replace(tmp, target)
+                except BaseException:
+                    if old.exists():  # still under the lock: readers never miss the export
+                        os.replace(old, target)
+                    raise
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
-            if old.exists() and not target.exists():
-                os.replace(old, target)
             raise
         finally:
-            shutil.rmtree(old, ignore_errors=True)
+            if target.exists():  # else the restore failed too, and `old` is the only copy
+                shutil.rmtree(old, ignore_errors=True)
     return meta
 
 

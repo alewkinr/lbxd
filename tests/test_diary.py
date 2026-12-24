@@ -315,12 +315,6 @@ def test_add_api_400_is_rejected_with_messages(tmp_path):
     assert exc.value.details["status_code"] == 400
 
 
-def test_add_non_json_answer_is_upstream_changed(tmp_path):
-    client, _ = make_client(tmp_path, {("POST", SAVE_URL): FakeResponse(200, "<html></html>")})
-    with pytest.raises(UpstreamChangedError):
-        client.diary_add("seven-samurai")
-
-
 SIGNED_OUT = (
     '<li class="panel-signin"> <a href="/sign-in/" class="signin-text-link">'
     "Sign in to log, rate or review</a> </li>"
@@ -529,6 +523,25 @@ def test_server_error_after_submitting_is_an_unknown_outcome(tmp_path, status):
     assert session.count("POST", SAVE_URL) == 1  # no automatic retry
 
 
+@pytest.mark.parametrize(
+    "answer",
+    [
+        FakeResponse(200, "<html></html>"),
+        FakeResponse(200, "<html>ok</html>", headers={"Content-Type": "text/html"}),
+        FakeResponse(200, "{not json", headers={"Content-Type": "application/json"}),
+        FakeResponse(200, "[]", headers={"Content-Type": "application/json"}),
+    ],
+)
+def test_unreadable_success_after_submitting_is_an_unknown_outcome(tmp_path, answer):
+    from lbxd.output import UnknownOutcomeError
+
+    client, session = make_client(tmp_path, {("POST", SAVE_URL): answer})
+    with pytest.raises(UnknownOutcomeError) as exc:
+        client.diary_add("seven-samurai")
+    assert "lbxd diary list --refresh" in exc.value.message
+    assert session.count("POST", SAVE_URL) == 1  # no automatic retry
+
+
 def test_throttled_503_on_add_stays_blocked(tmp_path):
     challenge = FakeResponse(503, "", headers={"cf-mitigated": "challenge"})
     client, session = make_client(tmp_path, {("POST", SAVE_URL): challenge})
@@ -553,7 +566,7 @@ def test_cli_timeout_after_submitting_exits_1_with_unknown_outcome(monkeypatch, 
 
 def test_sidebar_lid_is_parsed():
     html = load_fixture("sidebar_user_actions.html")
-    assert parse_sidebar_movie_lid(html) == "2axi"
+    assert parse_sidebar_movie_lid(html, "51716") == "2axi"
 
 
 @pytest.mark.parametrize(
@@ -567,7 +580,16 @@ def test_sidebar_lid_is_parsed():
 )
 def test_sidebar_lid_rejects_non_film_or_bad_values(identifier):
     html = f"<div data-rateable-identifier='{identifier}'></div>"
-    assert parse_sidebar_movie_lid(html) is None
+    assert parse_sidebar_movie_lid(html, "51716") is None
+
+
+def test_sidebar_lid_of_another_movie_is_never_used():
+    html = (
+        """<div data-rateable-identifier='{"uid": "film:51716"}'></div>"""
+        """<div data-rateable-identifier='{"lid": "zzzz", "uid": "film:9"}'></div>"""
+    )
+    assert parse_sidebar_movie_lid(html, "51716") is None
+    assert parse_sidebar_movie_lid(html, "9") == "zzzz"
 
 
 def test_add_without_lid_is_upstream_changed_and_never_posts(tmp_path):
