@@ -12,15 +12,16 @@ The formula generator is done, and its formula builds and works with Homebrew on
 2. Add a deploy key with write access to the tap, and store its private half as the secret `HOMEBREW_TAP_KEY`
    of `alewkinr/lbxd`.
 3. Replace `.github/workflows/release.yml` with the workflow below. A cloud session cannot push workflow files.
-4. Run it by hand ("Run workflow"). This builds and tests the formula on macOS and publishes nothing.
+4. Run it by hand ("Run workflow"). This builds and tests the formula on macOS, checks
+   the key and publishes nothing.
 5. Release 0.1.0 (see `tag-0.1.0`), then remove this item.
 
 ```yaml
 name: Release
 
 # A version tag releases to PyPI and Homebrew. Both get the same source archive, and nothing is
-# published before the Homebrew formula was built and tested on a Mac. A manual run ("Run
-# workflow") only tests.
+# published before the Homebrew formula was built and tested on a Mac and the key of the tap was
+# checked. A manual run ("Run workflow") only tests.
 on:
   push:
     tags: ["v*"]
@@ -56,6 +57,18 @@ jobs:
             dist/
             lbxd.rb
 
+  tap-key:
+    name: check the key of the Homebrew tap
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          repository: alewkinr/homebrew-tap
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }} # a deploy key that can write to the tap only
+      - name: The key can push
+        run: git push --dry-run origin HEAD
+
   homebrew-test:
     name: build the formula on macOS
     needs: build
@@ -84,7 +97,7 @@ jobs:
   pypi:
     name: publish to PyPI
     if: github.ref_type == 'tag'
-    needs: homebrew-test
+    needs: [homebrew-test, tap-key]
     runs-on: ubuntu-latest
     timeout-minutes: 10
     environment: pypi
@@ -110,7 +123,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           repository: alewkinr/homebrew-tap
-          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }} # a deploy key that can write to the tap only
+          ssh-key: ${{ secrets.HOMEBREW_TAP_KEY }}
           path: tap
       - name: Push the formula
         run: |
