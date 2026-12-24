@@ -250,10 +250,10 @@ def parse_sidebar_movie_id(html_text: str) -> str | None:
 _LID_RE = re.compile(r"[A-Za-z0-9]+")
 
 
-def parse_sidebar_movie_lid(html_text: str) -> str | None:
-    """Letterboxd LID of the movie (the short id the log-entry API calls `productionId`)
-    from the sidebar's `data-rateable-identifier` JSON ({"lid": "2axi", "uid": "film:51716"});
-    None when it is missing or does not belong to a film."""
+def parse_sidebar_movie_lid(html_text: str, movie_id: str) -> str | None:
+    """Letterboxd LID of the movie `movie_id` (the short id the log-entry API calls
+    `productionId`) from the sidebar's `data-rateable-identifier` JSON
+    ({"lid": "2axi", "uid": "film:51716"}); None when that movie has none."""
     try:
         doc = lxml_html.fromstring(html_text)
     except Exception:
@@ -266,8 +266,11 @@ def parse_sidebar_movie_lid(html_text: str) -> str | None:
         if not isinstance(data, dict):
             continue
         uid, lid = data.get("uid"), data.get("lid")
-        if isinstance(uid, str) and _FILM_UID_RE.fullmatch(uid.strip()) and isinstance(lid, str):
-            return lid if _LID_RE.fullmatch(lid) else None
+        match = _FILM_UID_RE.fullmatch(uid.strip()) if isinstance(uid, str) else None
+        if match is None or match.group(1) != movie_id:
+            continue  # another movie: its LID would log the wrong one
+        if isinstance(lid, str) and _LID_RE.fullmatch(lid):
+            return lid
     return None
 
 

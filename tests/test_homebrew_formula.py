@@ -52,3 +52,13 @@ def test_formula_covers_every_runtime_dependency(archive, lock):
 def test_a_different_url_can_be_given(archive, lock):
     text = homebrew_formula.formula(archive, lock, "file:///tmp/lbxd-9.9.9.tar.gz")
     assert '  url "file:///tmp/lbxd-9.9.9.tar.gz"' in text
+
+
+@pytest.mark.parametrize(
+    ("marker", "included"),
+    [("sys_platform == 'win32'", False), ("sys_platform != 'win32'", True), (None, True)],
+)
+def test_only_windows_dependencies_are_left_out(marker, included):
+    dependency = {"name": "dep"} | ({"marker": marker} if marker else {})
+    lock = {"package": [{"name": "lbxd", "dependencies": [dependency]}, {"name": "dep"}]}
+    assert bool(homebrew_formula.resources(lock)) is included

@@ -57,7 +57,7 @@ This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/lbxd/S
 - Unexpected exceptions report only their type (exit 1; network errors exit 6) so URLs and
   tokens never reach output; `LBXD_DEBUG=1` adds the stack frames (never exception messages).
 - POSTs (login, writes) never follow redirects: a 307/308 would replay credentials/body at the target.
-- A diary write that ends in a connection failure or a 5xx answer is exit 1 with the code
+- A diary write that ends in a connection failure, a 5xx answer or an unreadable success is exit 1 with the code
   `unknown_outcome`, not a retryable exit 6. A throttled 503 stays exit 6.
 - Every Letterboxd request goes through `LetterboxdSession._send`: it paces, follows GET
   redirects itself (each hop paced) and raises `BlockedError` for challenges and 403/429, so

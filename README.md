@@ -93,7 +93,8 @@ the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` 
 - A token belongs to the command, query and `--since` that produced it. `--page-size` may change
   between pages.
 - Items added or removed between two calls do not make other items repeat or disappear. If `lbxd`
-  cannot find its place in the changed list, it refuses the token.
+  cannot find its place in the changed list, it refuses the token. The one exception is a movie logged
+  more than once on the same day: adding or removing one of those entries can repeat or skip another.
 - A refused token is exit 2, and the message says so: start again without the token.
 - `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 
@@ -313,7 +314,7 @@ Failures print one JSON object to stderr and nothing to stdout.
 | Exit | `code` | Meaning |
 | --- | --- | --- |
 | 1 | `unexpected` | unexpected error |
-| 1 | `unknown_outcome` | the connection or the Letterboxd server failed during `diary add`: the entry may be saved, so read `lbxd diary list --refresh` and retry only if it is missing |
+| 1 | `unknown_outcome` | the connection or the Letterboxd server failed during `diary add`, or its answer was unreadable: the entry may be saved, so read `lbxd diary list --refresh` and retry only if it is missing |
 | 2 | `usage` | wrong arguments or settings |
 | 3 | `auth` | missing credentials or a failed login |
 | 4 | `not_found` | no search results, or an unknown movie |

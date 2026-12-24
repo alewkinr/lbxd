@@ -380,7 +380,7 @@ class LetterboxdClient(LetterboxdSession):
                 "Diary sidebar movie id does not match the movie page",
                 {"slug": found.slug},
             )
-        movie_lid = parse_sidebar_movie_lid(res.text)
+        movie_lid = parse_sidebar_movie_lid(res.text, movie_id)
         if movie_lid is None:
             raise UpstreamChangedError("Diary sidebar markup changed: movie LID not found")
         try:

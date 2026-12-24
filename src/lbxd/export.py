@@ -211,14 +211,17 @@ def install_export(
                 (account_dir / STARTED_NAME).write_text(began.isoformat())
                 if target.exists():
                     os.replace(target, old)
-                os.replace(tmp, target)
+                try:
+                    os.replace(tmp, target)
+                except BaseException:
+                    if old.exists():  # still under the lock: readers never miss the export
+                        os.replace(old, target)
+                    raise
         except BaseException:
             shutil.rmtree(tmp, ignore_errors=True)
-            if old.exists() and not target.exists():
-                os.replace(old, target)
             raise
-        finally:
-            shutil.rmtree(old, ignore_errors=True)
+        # only after a successful install: a failed restore leaves the previous export here
+        shutil.rmtree(old, ignore_errors=True)
     return meta
 
 

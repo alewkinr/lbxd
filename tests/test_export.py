@@ -1,3 +1,4 @@
+import contextlib
 import csv
 import io
 import json
@@ -254,6 +255,47 @@ def test_failed_install_keeps_previous_export(tmp_path):
     with pytest.raises(UpstreamChangedError):
         export.install_export(tmp_path, b"not a zip")
     assert (export.export_dir(tmp_path) / "watched.csv").is_file()
+
+
+def _fail_renames(monkeypatch, *failing):
+    """Make the given `os.replace` calls fail (1: set aside, 2: install, 3: restore)."""
+    real, calls = export.os.replace, []
+
+    def replace(src, dst):
+        calls.append(src)
+        if len(calls) in failing:
+            raise OSError("rename failed")
+        real(src, dst)
+
+    monkeypatch.setattr(export.os, "replace", replace)
+
+
+def test_failed_rename_restores_the_previous_export_under_the_lock(tmp_path, monkeypatch):
+    installed(tmp_path)
+    held, real = [], export._locked
+
+    @contextlib.contextmanager
+    def spy(*args, **kwargs):
+        with real(*args, **kwargs):
+            try:
+                yield
+            finally:
+                held.append((export.export_dir(tmp_path) / "diary.csv").is_file())
+
+    monkeypatch.setattr(export, "_locked", spy)
+    _fail_renames(monkeypatch, 2)
+    with pytest.raises(OSError):
+        export.install_export(tmp_path, make_zip({"watched.csv": HEADER}))
+    assert held == [True]
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["export", "export.lock", "export.started"]
+
+
+def test_failed_restore_does_not_delete_the_previous_export(tmp_path, monkeypatch):
+    installed(tmp_path)
+    _fail_renames(monkeypatch, 2, 3)
+    with pytest.raises(OSError):
+        export.install_export(tmp_path, make_zip({"watched.csv": HEADER}))
+    assert [p for p in tmp_path.glob("export.tmp-*.old") if (p / "diary.csv").is_file()]
 
 
 def test_is_fresh_rules():

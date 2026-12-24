@@ -231,8 +231,8 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
     """Classify a site-API write response and return its JSON body.
 
     The browser client accepts 200, 400 and 404 JSON answers; a 200 can still carry
-    `messages` of type `Error`, which the page treats as a failed save. A server error
-    does not tell whether the write was applied."""
+    `messages` of type `Error`, which the page treats as a failed save. A server error or
+    an unreadable success does not tell whether the write was applied."""
     reject_redirect(res, what)
     is_json = content_type(res).startswith("application/json")
     if res.status_code in (400, 404) and is_json:
@@ -246,9 +246,15 @@ def check_api_result(res: Any, what: str) -> dict[str, Any]:
             f"Letterboxd returned HTTP {res.status_code}", {"status_code": res.status_code}
         )
     classify_status(res, what=what)
-    if not is_json:
-        raise UpstreamChangedError(f"Expected JSON from {what}", {"status_code": res.status_code})
-    body = _json_body(res, what)
+    try:
+        if not is_json:
+            raise UpstreamChangedError(f"Expected JSON from {what}")
+        body = _json_body(res, what)
+    except UpstreamChangedError as exc:
+        raise UnknownOutcomeError(
+            f"Letterboxd answered HTTP {res.status_code} but the answer is unreadable",
+            {"status_code": res.status_code},
+        ) from exc
     messages = _api_messages(body)
     if any(isinstance(m, dict) and m.get("type") == "Error" for m in messages):
         raise RejectedError(_with_reason(f"Letterboxd rejected {what}", messages))
