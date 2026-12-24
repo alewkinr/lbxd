@@ -15,8 +15,14 @@ uv tool install lbxd
 lbxd --version
 ```
 
-To run it without installing, use `uvx lbxd`. From a checkout, use `uv tool install .`. Python 3.12 or
-newer.
+This needs Python 3.12 or newer. To run it without installing, use `uvx lbxd`. From a checkout, use
+`uv tool install .`.
+
+With Homebrew:
+
+```bash
+brew install alewkinr/tap/lbxd
+```
 
 ### Shell completion
 
