@@ -28,7 +28,8 @@ brew install alewkinr/tap/lbxd
 
 `lbxd --install-completion` sets up tab completion of commands and options for your current shell. It
 edits your shell configuration, for example `~/.zshrc`. To add the script yourself, print it with
-`lbxd --show-completion`. Completion works for `lbxd` on your `PATH`, not for `uv run lbxd`.
+`lbxd --show-completion`. Completion works for `lbxd` on your `PATH`, not for `uv run lbxd`. Homebrew
+installs it for you.
 
 ### Agent skill
 
@@ -60,22 +61,24 @@ variable exits with code 3 and a message naming it. `search` and `movie` need no
 Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd URL. Use
 `lbxd search` first for free-text titles, then pass the chosen slug.
 
-| Command | Result |
-| --- | --- |
-| `lbxd search <query> [--page-size N] [--page-token T]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbxd movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbxd watchlist list [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbxd watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbxd watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbxd diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "entries": [...], "next_page_token"}` |
-| `lbxd diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
-| `lbxd export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
-| `lbxd profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
-| `lbxd recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
+Every command prints one JSON object on one line. On success it is on stdout, stderr is empty, and
+the object has `"status": "ok"` next to the fields in this table. On failure see
+[Errors and exit codes](#errors-and-exit-codes).
 
-Every command prints one JSON object on one line. On success it is on stdout with `"status": "ok"`
-and stderr is empty; on failure see [Errors and exit codes](#errors-and-exit-codes). The global option
-`--max-wait SECONDS` goes before the command.
+| Command | Result fields |
+| --- | --- |
+| `lbxd search <query> [--page-size N] [--page-token T]` | `movies` (list of [Movie](#movie)), `next_page_token` |
+| `lbxd movie <slug\|url> [--tmdb]` | `movie` ([Movie](#movie)) |
+| `lbxd watchlist list [--page-size N] [--page-token T] [--refresh]` | `movies` (list of [Movie](#movie)), `next_page_token` |
+| `lbxd watchlist add <slug\|url>` | `movie` ([Movie](#movie)) |
+| `lbxd watchlist remove <slug\|url>` | `movie` ([Movie](#movie)) |
+| `lbxd diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `entries` (list of [Diary entry](#diary-entry)), `next_page_token` |
+| `lbxd diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | the fields of a [Diary entry](#diary-entry) |
+| `lbxd export [--force]` | `path`, `downloaded_at`, `cached`, `stale`, `files` ([Export](#export)) |
+| `lbxd profile` | the fields of a [Profile](#profile) |
+| `lbxd recommend-candidates [--page-size N] [--page-token T]` | `candidates` (list of [Candidate](#candidate)), `next_page_token` |
+
+The global option `--max-wait SECONDS` goes before the command.
 
 ### Paging
 
@@ -138,12 +141,20 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 
 ## Records
 
+The examples here are indented for reading. The real output is on one line.
+
 ### Movie
 
 ```json
-{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
- "directors": ["Akira Kurosawa"], "url": "https://letterboxd.com/film/seven-samurai/",
- "letterboxd_id": "51716", "tmdb_id": 346}
+{
+  "slug": "seven-samurai",
+  "title": "Seven Samurai",
+  "year": 1954,
+  "directors": ["Akira Kurosawa"],
+  "url": "https://letterboxd.com/film/seven-samurai/",
+  "letterboxd_id": "51716",
+  "tmdb_id": 346
+}
 ```
 
 - `year`, `url` and `letterboxd_id` can be `null`. `directors` can be empty: `watchlist list` never
@@ -154,8 +165,16 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 ### Diary entry
 
 ```json
-{"movie": {"slug": "seven-samurai", "...": "..."}, "watched_on": "2024-05-12",
- "rating": 4.5, "liked": true, "rewatch": false}
+{
+  "movie": {
+    "slug": "seven-samurai",
+    "...": "..."
+  },
+  "watched_on": "2024-05-12",
+  "rating": 4.5,
+  "liked": true,
+  "rewatch": false
+}
 ```
 
 `rating` is 0.5 to 5.0, or `null` when unrated. `diary add` returns the `--rating` it was given, so
@@ -164,15 +183,46 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 ### Profile
 
 ```json
-{"counts": {"watched": 812, "rated": 640, "diary_entries": 590, "rewatches": 41,
-            "watchlist": 120},
- "rating_distribution": {"0.5": 3, "4": 120, "4.5": 80, "5": 31},
- "average_rating": 3.71,
- "top_rated": [{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
-                "rating": 5.0}],
- "recent_watches": [{"slug": "ran", "title": "Ran", "year": 1985,
-                     "watched_on": "2026-12-01", "rating": 4.5, "rewatch": false}],
- "top_directors": [{"director": "Akira Kurosawa", "movies": 12}]}
+{
+  "counts": {
+    "watched": 812,
+    "rated": 640,
+    "diary_entries": 590,
+    "rewatches": 41,
+    "watchlist": 120
+  },
+  "rating_distribution": {
+    "0.5": 3,
+    "4": 120,
+    "4.5": 80,
+    "5": 31
+  },
+  "average_rating": 3.71,
+  "top_rated": [
+    {
+      "slug": "seven-samurai",
+      "title": "Seven Samurai",
+      "year": 1954,
+      "rating": 5.0
+    }
+  ],
+  "recent_watches": [
+    {
+      "slug": "ran",
+      "title": "Ran",
+      "year": 1985,
+      "watched_on": "2026-12-01",
+      "rating": 4.5,
+      "rewatch": false
+    }
+  ],
+  "top_directors": [
+    {
+      "director": "Akira Kurosawa",
+      "movies": 12
+    }
+  ]
+}
 ```
 
 `top_rated` and `recent_watches` hold at most 20 items, `top_directors` at most 10.
@@ -182,9 +232,21 @@ of a watch can be `null`.
 ### Candidate
 
 ```json
-{"movie": {"slug": "yojimbo", "title": "Yojimbo", "year": 1961, "...": "..."},
- "tmdb_id": 11878, "overview": "...", "genres": ["Action"], "vote_average": 8.0,
- "because_of": ["seven-samurai"], "letterboxd_match": true, "on_watchlist": false}
+{
+  "movie": {
+    "slug": "yojimbo",
+    "title": "Yojimbo",
+    "year": 1961,
+    "...": "..."
+  },
+  "tmdb_id": 11878,
+  "overview": "...",
+  "genres": ["Action"],
+  "vote_average": 8.0,
+  "because_of": ["seven-samurai"],
+  "letterboxd_match": true,
+  "on_watchlist": false
+}
 ```
 
 `because_of` holds the slugs of your movies that led to the candidate. With
@@ -238,7 +300,14 @@ page or timeouts. `lbxd` acts like one polite browser and never works around a b
 Failures print one JSON object to stderr and nothing to stdout.
 
 ```json
-{"status": "error", "error": {"code": "blocked", "message": "...", "details": {}}}
+{
+  "status": "error",
+  "error": {
+    "code": "blocked",
+    "message": "...",
+    "details": {}
+  }
+}
 ```
 
 | Exit | `code` | Meaning |
