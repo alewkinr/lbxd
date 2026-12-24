@@ -10,11 +10,12 @@ before 1.0 a minor version can break the output contract
 
 - The program is now `lbxd`; it was `lbx`. The package, the command, the skill and the cache directory
   have the new name, and the `LBX_` variables start with `LBXD_`. Saved data under the old name is not
-  used: the first run logs in again.
+  used: the first run logs in again. `lbx` stays installed until you remove it.
 - `status` is `ok` for every successful command. `watchlist add`, `watchlist remove` and `diary add`
   returned `added`, `removed` and `logged` before.
 - `--page-size` replaces `--limit` on `search`, `watchlist list`, `diary list` and
-  `recommend-candidates`, and `next_page_token` replaces `truncated`.
+  `recommend-candidates`. All four return `next_page_token`, which replaces the `truncated` of
+  `watchlist list` and `diary list`.
 - `error.details` no longer has `outcome`, `variable` and `messages`. `error.message` names what to fix
   and gives the reason of Letterboxd, and an unknown `diary add` result has the code `unknown_outcome`,
   now also after a server error (HTTP 5xx).
@@ -23,7 +24,8 @@ before 1.0 a minor version can break the output contract
 
 - `--page-token` on the same four commands gets the next page, after Google's AIP-158.
 - Pacing: every Letterboxd request goes through one limiter shared by all `lbxd` processes. Tune it
-  with `LBXD_RATE` and `LBXD_BURST`.
+  with `LBXD_RATE` and `LBXD_BURST`. The default is about one request per second, so the first `profile`
+  or `recommend-candidates` run on a large history takes longer than before.
 - Backoff: a throttle signal starts a shared cooldown, 30 s doubling up to 10 minutes. Page reads and
   watchlist writes retry once after it.
 - `--max-wait` and `LBXD_MAX_WAIT` limit the time spent waiting out a cooldown.
@@ -36,6 +38,7 @@ before 1.0 a minor version can break the output contract
 - Install from PyPI with `uv tool install lbxd`, or from Homebrew with `brew install alewkinr/tap/lbxd`.
   `uvx lbxd` runs it without installing.
 - Shell completion of commands and options: `--install-completion` and `--show-completion`.
+  Homebrew installs it for you.
 - The README documents every output field, error and stability rule, and tests pin them.
 
 ### Fixed

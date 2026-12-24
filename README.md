@@ -138,12 +138,20 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 
 ## Records
 
+The examples here are indented for reading. The real output is on one line.
+
 ### Movie
 
 ```json
-{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
- "directors": ["Akira Kurosawa"], "url": "https://letterboxd.com/film/seven-samurai/",
- "letterboxd_id": "51716", "tmdb_id": 346}
+{
+  "slug": "seven-samurai",
+  "title": "Seven Samurai",
+  "year": 1954,
+  "directors": ["Akira Kurosawa"],
+  "url": "https://letterboxd.com/film/seven-samurai/",
+  "letterboxd_id": "51716",
+  "tmdb_id": 346
+}
 ```
 
 - `year`, `url` and `letterboxd_id` can be `null`. `directors` can be empty: `watchlist list` never
@@ -154,8 +162,16 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 ### Diary entry
 
 ```json
-{"movie": {"slug": "seven-samurai", "...": "..."}, "watched_on": "2024-05-12",
- "rating": 4.5, "liked": true, "rewatch": false}
+{
+  "movie": {
+    "slug": "seven-samurai",
+    "...": "..."
+  },
+  "watched_on": "2024-05-12",
+  "rating": 4.5,
+  "liked": true,
+  "rewatch": false
+}
 ```
 
 `rating` is 0.5 to 5.0, or `null` when unrated. `diary add` returns the `--rating` it was given, so
@@ -164,15 +180,46 @@ then exits 6 with `retry_after_seconds`); later runs use the movie cache.
 ### Profile
 
 ```json
-{"counts": {"watched": 812, "rated": 640, "diary_entries": 590, "rewatches": 41,
-            "watchlist": 120},
- "rating_distribution": {"0.5": 3, "4": 120, "4.5": 80, "5": 31},
- "average_rating": 3.71,
- "top_rated": [{"slug": "seven-samurai", "title": "Seven Samurai", "year": 1954,
-                "rating": 5.0}],
- "recent_watches": [{"slug": "ran", "title": "Ran", "year": 1985,
-                     "watched_on": "2026-12-01", "rating": 4.5, "rewatch": false}],
- "top_directors": [{"director": "Akira Kurosawa", "movies": 12}]}
+{
+  "counts": {
+    "watched": 812,
+    "rated": 640,
+    "diary_entries": 590,
+    "rewatches": 41,
+    "watchlist": 120
+  },
+  "rating_distribution": {
+    "0.5": 3,
+    "4": 120,
+    "4.5": 80,
+    "5": 31
+  },
+  "average_rating": 3.71,
+  "top_rated": [
+    {
+      "slug": "seven-samurai",
+      "title": "Seven Samurai",
+      "year": 1954,
+      "rating": 5.0
+    }
+  ],
+  "recent_watches": [
+    {
+      "slug": "ran",
+      "title": "Ran",
+      "year": 1985,
+      "watched_on": "2026-12-01",
+      "rating": 4.5,
+      "rewatch": false
+    }
+  ],
+  "top_directors": [
+    {
+      "director": "Akira Kurosawa",
+      "movies": 12
+    }
+  ]
+}
 ```
 
 `top_rated` and `recent_watches` hold at most 20 items, `top_directors` at most 10.
@@ -182,9 +229,21 @@ of a watch can be `null`.
 ### Candidate
 
 ```json
-{"movie": {"slug": "yojimbo", "title": "Yojimbo", "year": 1961, "...": "..."},
- "tmdb_id": 11878, "overview": "...", "genres": ["Action"], "vote_average": 8.0,
- "because_of": ["seven-samurai"], "letterboxd_match": true, "on_watchlist": false}
+{
+  "movie": {
+    "slug": "yojimbo",
+    "title": "Yojimbo",
+    "year": 1961,
+    "...": "..."
+  },
+  "tmdb_id": 11878,
+  "overview": "...",
+  "genres": ["Action"],
+  "vote_average": 8.0,
+  "because_of": ["seven-samurai"],
+  "letterboxd_match": true,
+  "on_watchlist": false
+}
 ```
 
 `because_of` holds the slugs of your movies that led to the candidate. With
@@ -238,7 +297,14 @@ page or timeouts. `lbxd` acts like one polite browser and never works around a b
 Failures print one JSON object to stderr and nothing to stdout.
 
 ```json
-{"status": "error", "error": {"code": "blocked", "message": "...", "details": {}}}
+{
+  "status": "error",
+  "error": {
+    "code": "blocked",
+    "message": "...",
+    "details": {}
+  }
+}
 ```
 
 | Exit | `code` | Meaning |
