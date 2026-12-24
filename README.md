@@ -28,7 +28,8 @@ brew install alewkinr/tap/lbxd
 
 `lbxd --install-completion` sets up tab completion of commands and options for your current shell. It
 edits your shell configuration, for example `~/.zshrc`. To add the script yourself, print it with
-`lbxd --show-completion`. Completion works for `lbxd` on your `PATH`, not for `uv run lbxd`.
+`lbxd --show-completion`. Completion works for `lbxd` on your `PATH`, not for `uv run lbxd`. Homebrew
+installs it for you.
 
 ### Agent skill
 
@@ -60,22 +61,24 @@ variable exits with code 3 and a message naming it. `search` and `movie` need no
 Movies are identified by `slug` (for example `seven-samurai`) or a Letterboxd URL. Use
 `lbxd search` first for free-text titles, then pass the chosen slug.
 
-| Command | Result |
-| --- | --- |
-| `lbxd search <query> [--page-size N] [--page-token T]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbxd movie <slug\|url> [--tmdb]` | `{"status": "ok", "movie": Movie}` |
-| `lbxd watchlist list [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "movies": [Movie...], "next_page_token"}` |
-| `lbxd watchlist add <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbxd watchlist remove <slug\|url>` | `{"status": "ok", "movie": Movie}` |
-| `lbxd diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `{"status": "ok", "entries": [...], "next_page_token"}` |
-| `lbxd diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | `{"status": "ok", "movie": Movie, "watched_on", "rating", "liked", "rewatch"}` |
-| `lbxd export [--force]` | `{"status": "ok", "path", "downloaded_at", "cached", "stale", "files"}` |
-| `lbxd profile` | `{"status": "ok", "counts", "rating_distribution", "average_rating", "top_rated", "recent_watches", "top_directors"}` |
-| `lbxd recommend-candidates [--page-size N] [--page-token T]` | `{"status": "ok", "candidates": [...], "next_page_token"}` |
+Every command prints one JSON object on one line. On success it is on stdout, stderr is empty, and
+the object has `"status": "ok"` next to the fields in this table. On failure see
+[Errors and exit codes](#errors-and-exit-codes).
 
-Every command prints one JSON object on one line. On success it is on stdout with `"status": "ok"`
-and stderr is empty; on failure see [Errors and exit codes](#errors-and-exit-codes). The global option
-`--max-wait SECONDS` goes before the command.
+| Command | Result fields |
+| --- | --- |
+| `lbxd search <query> [--page-size N] [--page-token T]` | `movies` (list of [Movie](#movie)), `next_page_token` |
+| `lbxd movie <slug\|url> [--tmdb]` | `movie` ([Movie](#movie)) |
+| `lbxd watchlist list [--page-size N] [--page-token T] [--refresh]` | `movies` (list of [Movie](#movie)), `next_page_token` |
+| `lbxd watchlist add <slug\|url>` | `movie` ([Movie](#movie)) |
+| `lbxd watchlist remove <slug\|url>` | `movie` ([Movie](#movie)) |
+| `lbxd diary list [--since YYYY-MM-DD] [--page-size N] [--page-token T] [--refresh]` | `entries` (list of [Diary entry](#diary-entry)), `next_page_token` |
+| `lbxd diary add <slug\|url> [--date YYYY-MM-DD] [--rating 0-5] [--liked] [--rewatch]` | the fields of a [Diary entry](#diary-entry) |
+| `lbxd export [--force]` | `path`, `downloaded_at`, `cached`, `stale`, `files` ([Export](#export)) |
+| `lbxd profile` | the fields of a [Profile](#profile) |
+| `lbxd recommend-candidates [--page-size N] [--page-token T]` | `candidates` (list of [Candidate](#candidate)), `next_page_token` |
+
+The global option `--max-wait SECONDS` goes before the command.
 
 ### Paging
 
