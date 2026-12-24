@@ -4,7 +4,7 @@ Notable changes to `lbxd`, newest first. Versions follow [semantic versioning](h
 before 1.0 a minor version can break the output contract
 ([README.md](README.md#stability)).
 
-## 0.1.0 (2026-12-23)
+## 0.1.0 (2026-12-24)
 
 ### Breaking changes
 
@@ -44,6 +44,7 @@ before 1.0 a minor version can break the output contract
 ### Fixed
 
 - `diary add` creates entries again, through the site's log-entry API.
+- A failed export download or install never deletes the previous export.
 
 ## 0.0.1 (2026-12-18)
 
