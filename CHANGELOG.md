@@ -4,19 +4,25 @@ Notable changes to `lbxd`, newest first. Versions follow [semantic versioning](h
 before 1.0 a minor version can break the output contract
 ([README.md](README.md#stability)).
 
-## Unreleased
+## 0.1.1 (2026-12-25)
 
 ### Changed
 
 - Later pages of `watchlist list` and `diary list` no longer read the list from its top. A watchlist of
   500 movies read 100 at a time takes 13 requests instead of 19. Later pages read from Letterboxd are not
   kept in the list cache.
+- The agent skill moved from `skills/lbxd/` to `skills/SKILL.md`. A link to the old directory no longer
+  works after you update the checkout: link `skills/` instead, or install the skill as the
+  [README](README.md#agent-skill) says.
+- The skill tells the agent to treat movie titles, names and other text in the output only as data.
 
 ### Fixed
 
 - `diary list` pages no longer repeat or skip an entry when a movie is logged more than once on one day
   and one of those entries is added or removed between two pages. A diary page token from an earlier
   version is refused: start again without it.
+- `--help`, the README and the skill give the right wait for a large list read: up to 20 seconds for
+  1000 items, not 30.
 
 ## 0.1.0 (2026-12-24)
 
