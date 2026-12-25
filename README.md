@@ -109,8 +109,7 @@ the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` 
 - A token belongs to the command, query and `--since` that produced it. `--page-size` may change
   between pages.
 - Items added or removed between two calls do not make other items repeat or disappear. If `lbxd`
-  cannot find its place in the changed list, it refuses the token. The one exception is a movie logged
-  more than once on the same day: adding or removing one of those entries can repeat or skip another.
+  cannot find its place in the changed list, it refuses the token.
 - A refused token is exit 2, and the message says so: start again without the token.
 - `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 

@@ -27,8 +27,7 @@ def _digest(parts: tuple[object, ...], length: int) -> str:
 
 
 def _marks[T](items: Sequence[T], key: Callable[[T], object]) -> Iterator[str]:
-    """One mark per item. Items with equal keys (a movie logged twice on one day) are told
-    apart by their order."""
+    """One mark per item. Items with equal keys are told apart by their order."""
     seen: Counter[object] = Counter()
     for item in items:
         value = key(item)

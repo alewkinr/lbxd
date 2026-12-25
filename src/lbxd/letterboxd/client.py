@@ -236,8 +236,8 @@ class LetterboxdClient(LetterboxdSession):
             raise AuthError("Credentials are required to read the diary")
         return self._read_list(
             "diary",
-            DiaryEntry.from_dict,
-            DiaryEntry.to_dict,
+            DiaryEntry.from_cache,
+            DiaryEntry.to_cache,
             lambda n: self.diary_list(since, n),
             limit,
             since,

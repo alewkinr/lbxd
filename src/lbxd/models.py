@@ -70,11 +70,21 @@ class Movie:
 
 @dataclass
 class DiaryEntry:
+    """One logged viewing. `entry_id` is Letterboxd's id of it, None when unknown (an entry
+    just added); it is kept in the cache and left out of the output."""
+
     movie: Movie
     watched_on: str | None = None
     rating: float | None = None
     liked: bool = False
     rewatch: bool = False
+    entry_id: str | None = None
+
+    @property
+    def page_key(self) -> tuple[str | None, str | None]:
+        """The entry's place in the diary. The date is part of it because a new date moves the
+        entry: paging on from its new place would skip or repeat others."""
+        return self.entry_id, self.watched_on
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -84,6 +94,10 @@ class DiaryEntry:
             "liked": self.liked,
             "rewatch": self.rewatch,
         }
+
+    def to_cache(self) -> dict[str, Any]:
+        """`to_dict` plus the entry id."""
+        return {**self.to_dict(), "entry_id": self.entry_id}
 
     @classmethod
     def from_dict(cls, data: dict[str, Any]) -> DiaryEntry:
@@ -105,3 +119,13 @@ class DiaryEntry:
             liked=liked,
             rewatch=rewatch,
         )
+
+    @classmethod
+    def from_cache(cls, data: dict[str, Any]) -> DiaryEntry:
+        """Inverse of `to_cache`; an entry cached without an id is malformed."""
+        entry_id = data["entry_id"]
+        if not isinstance(entry_id, str) or not entry_id:
+            raise TypeError("entry_id")
+        entry = cls.from_dict(data)
+        entry.entry_id = entry_id
+        return entry

@@ -33,7 +33,8 @@ def _entry_date(item: dict[str, Any]) -> str | None:
 
 
 class ListCache:
-    """One cached list. `items` are the JSON forms (`to_dict`), newest first."""
+    """One cached list. `items` are the JSON forms (`Movie.to_dict`,
+    `DiaryEntry.to_cache`), newest first."""
 
     def __init__(self, account_dir: Path, name: str):
         self._path = account_dir / "lists" / f"{name}.json"

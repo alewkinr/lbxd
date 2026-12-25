@@ -166,7 +166,7 @@ def diary_list(
     """List diary entries, newest first."""
     page = PageRequest.parse(page_size, page_token, "diary", since)
     found = make_client(authenticated=True).diary_read(since, page.end, refresh)
-    entries, token = page.cut(found, lambda e: (e.movie.slug, e.watched_on))
+    entries, token = page.cut(found, lambda e: e.page_key)
     emit({"entries": [e.to_dict() for e in entries], "next_page_token": token})
 
 
