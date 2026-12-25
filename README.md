@@ -120,10 +120,10 @@ sends one request and `recommend-candidates` asks TMDB again for every seed. One
 `--page-size` still costs fewer requests than many small pages.
 
 A large list read from Letterboxd takes a while, because `lbxd` sends about one request per second
-after the first few. A watchlist page of the site holds 28 movies, so with the default pacing the
-wait is about 15 seconds for `--page-size 500` and 30 seconds for 1000, plus login and network time. An
-old `--since` date does not make a read slower: `--page-size` limits it. There is no wait when saved
-data answers.
+after the first few. A page of the site holds 100 watchlist movies or 50 diary entries. With the default
+pacing the wait for `--page-size 1000` is about 7 seconds for the watchlist and 17 seconds for the diary,
+plus login and network time. An old `--since` date does not make a read slower: `--page-size` limits it.
+There is no wait when saved data answers.
 
 ### Saved data
 

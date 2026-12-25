@@ -72,9 +72,9 @@ def _redirect_slug(res: Any) -> str | None:
     return None
 
 
-# Items on one page of the site's lists. Only a first guess where an item is: a wrong value costs
-# a request or a read from the top, never a wrong result.
-WATCHLIST_SITE_PAGE = 28
+# Items on one page of the site's lists when signed in. Only a first guess where an item is: a wrong
+# value costs a request or a read from the top, never a wrong result.
+WATCHLIST_SITE_PAGE = 100
 DIARY_SITE_PAGE = 50
 
 # One page of a site list by number: its items, and whether another page follows.

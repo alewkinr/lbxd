@@ -60,7 +60,7 @@ def client_for(site, tmp_path):
     return LetterboxdClient("alice", "pw", session=site, account_dir=tmp_path)
 
 
-def watchlist(count, tmp_path, per_page=28):
+def watchlist(count, tmp_path, per_page=100):
     site = Site([f"m{i}" for i in range(count)], per_page, watchlist_html)
     client = client_for(site, tmp_path)
 
@@ -93,17 +93,17 @@ def test_walking_a_long_watchlist_reads_each_part_about_once(tmp_path):
             break
     assert found == site.items
     assert asked == [
-        [1, 2, 3, 4],
-        [4, 5, 6, 7, 8],
-        [8, 9, 10, 11],
-        [11, 12, 13, 14, 15],
-        [15, 16, 17, 18],
+        [1, 2],
+        [1, 2, 3],  # still on the first site page: read from the top
+        [2, 3, 4],
+        [3, 4, 5],
+        [4, 5],
     ]
 
 
-@pytest.mark.parametrize("count", [1, 28, 29, 56, 57, 100])
-@pytest.mark.parametrize("size", [1, 27, 28, 29, 56])
-@pytest.mark.parametrize("per_page", [28, 20, 40])  # 20 and 40: the site changed its page size
+@pytest.mark.parametrize("count", [1, 100, 101, 200, 201, 250])
+@pytest.mark.parametrize("size", [1, 99, 100, 101, 200])
+@pytest.mark.parametrize("per_page", [100, 28, 150])  # 28 and 150: the site changed its page size
 def test_every_walk_covers_the_list_once(count, size, per_page, tmp_path):
     site, _, read = watchlist(count, tmp_path, per_page)
     pages = walk(read, size)
@@ -112,21 +112,21 @@ def test_every_walk_covers_the_list_once(count, size, per_page, tmp_path):
 
 
 def test_another_site_page_size_is_noticed(tmp_path):
-    site, _, read = watchlist(500, tmp_path, per_page=20)
+    site, _, read = watchlist(500, tmp_path, per_page=28)
     _, token = read(300)
     read(20, token)
-    assert site.read == [11, 15, 16, 17]  # 11 by the usual size, then the right place
+    assert site.read == [3, 11, 12]  # 3 by the usual size, then the right place
 
 
 @pytest.mark.parametrize(
     ("size", "change", "asked"),
     [  # the token's item is the last or first one of site page 4
-        (112, lambda items: ["new", *items], [4, 5, 6]),  # moved to the next site page
-        (85, lambda items: items[1:], [4, 5, 3]),  # moved to the previous one
+        (400, lambda items: ["new", *items], [4, 5]),  # moved to the next site page
+        (301, lambda items: items[1:], [4, 5, 3]),  # moved to the previous one
     ],
 )
 def test_items_added_or_removed_above_neither_repeat_nor_hide(size, change, asked, tmp_path):
-    site, _, read = watchlist(300, tmp_path)
+    site, _, read = watchlist(600, tmp_path)
     before = list(site.items)
     _, token = read(size)
     site.items = change(site.items)
@@ -136,42 +136,42 @@ def test_items_added_or_removed_above_neither_repeat_nor_hide(size, change, aske
 
 
 def test_a_big_shift_falls_back_to_the_top(tmp_path):
-    site, _, read = watchlist(300, tmp_path)
+    site, _, read = watchlist(900, tmp_path)
     before = list(site.items)
-    _, token = read(100)
-    site.items = [f"new{i}" for i in range(90)] + site.items
+    _, token = read(250)
+    site.items = [f"new{i}" for i in range(250)] + site.items
     found = []
     while token:  # pages can be short, as the items added above move the list down
-        movies, token = read(100, token)
+        movies, token = read(300, token)
         found += movies
-    assert found == before[100:]
+    assert found == before[250:]
 
 
 def test_a_list_that_got_shorter_than_the_token_falls_back(tmp_path):
-    site, _, read = watchlist(120, tmp_path)
-    _, token = read(115)
-    site.items = site.items[60:]  # site page 5 is a 404 now
-    assert read(100, token) == (site.items[55:], "")
+    site, _, read = watchlist(450, tmp_path)
+    _, token = read(430)
+    site.items = site.items[250:]  # site page 5 is a 404 now
+    assert read(100, token) == (site.items[180:], "")
     assert site.read[0] == 5
 
 
 def test_a_removed_item_refuses_the_token(tmp_path):
     site, _, read = watchlist(300, tmp_path)
-    _, token = read(100)
-    site.items.remove("m99")
+    _, token = read(150)
+    site.items.remove("m149")
     with pytest.raises(UsageError):
         read(100, token)
 
 
 def test_a_later_page_uses_the_cache_and_leaves_it_alone(tmp_path):
-    site, client, read = watchlist(300, tmp_path)
-    _, token = read(100)
-    assert read(50, token)[0] == site.items[100:150]  # the cache holds only 101
-    assert site.read == [4, 5, 6]
-    assert read(100)[0] == site.items[:100] and site.read == []  # the first page still cached
+    site, client, read = watchlist(600, tmp_path)
+    _, token = read(250)
+    assert read(50, token)[0] == site.items[250:300]  # the cache holds only 251
+    assert site.read == [3, 4]
+    assert read(250)[0] == site.items[:250] and site.read == []  # the first page still cached
     client.watchlist_read(300)
-    assert read(50, token)[0] == site.items[100:150] and site.read == []
-    assert read(50, token, refresh=True)[0] == site.items[100:150] and site.read == [4, 5, 6]
+    assert read(50, token)[0] == site.items[250:300] and site.read == []
+    assert read(50, token, refresh=True)[0] == site.items[250:300] and site.read == [3, 4]
 
 
 def test_a_later_diary_page_stops_at_since(tmp_path):
@@ -194,7 +194,7 @@ def test_a_later_diary_page_stops_at_since(tmp_path):
 
 def test_markup_change_on_a_later_page_is_reported(tmp_path):
     site, _, read = watchlist(300, tmp_path)
-    _, token = read(100)
+    _, token = read(150)
     site.html = lambda _items, _more: "<html><body><p>new design</p></body></html>"
     with pytest.raises(UpstreamChangedError):
         read(100, token)

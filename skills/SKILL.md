@@ -95,7 +95,7 @@ Copy the token exactly. Do not change the query or `--since` between pages.
 If you must have the full list, use one command with a large `--page-size`.
 This sends fewer requests than many small pages.
 
-A large page takes more time: about 30 seconds for 1000 items. If `--page-size` is more than 500, set a
+A large page takes more time: up to 20 seconds for 1000 items. If `--page-size` is more than 500, set a
 timeout of 2 minutes or longer. Do not stop the command or start it again.
 
 If the exit code is 2 and `error.message` tells you to start again without `--page-token`, the token is
