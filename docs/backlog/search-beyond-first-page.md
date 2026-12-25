@@ -1,6 +1,6 @@
 ---
 worth: later
-where: src/lbxd/letterboxd/client.py:111
+where: src/lbxd/letterboxd/client.py:121
 added: 2026-12-23
 ---
 # read search results beyond Letterboxd's first page
