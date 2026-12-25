@@ -20,7 +20,7 @@ venv/
 venv.bak/
 ENV/
 ENV.bak/
-.env/
+.env
 .env.bak/
 .venv/
 .venv.bak/

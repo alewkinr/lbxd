@@ -9,7 +9,7 @@ before 1.0 a minor version can break the output contract
 ### Changed
 
 - Later pages of `watchlist list` and `diary list` no longer read the list from its top. A watchlist of
-  500 movies read 100 at a time takes 22 requests instead of 56. Later pages read from Letterboxd are not
+  500 movies read 100 at a time takes 13 requests instead of 19. Later pages read from Letterboxd are not
   kept in the list cache.
 
 ### Fixed

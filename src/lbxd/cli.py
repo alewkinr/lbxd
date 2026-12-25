@@ -85,7 +85,7 @@ def _page_size_option(default: int, note: str = "") -> Any:
     return typer.Option(default, "--page-size", min=1, help=text)
 
 
-LARGE_READ_NOTE = " Large values take longer: about 30 seconds more for 1000."
+LARGE_READ_NOTE = " Large values take longer: up to 20 seconds more for 1000."
 
 
 PAGE_TOKEN_OPTION = typer.Option(
