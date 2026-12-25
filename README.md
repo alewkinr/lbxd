@@ -34,7 +34,15 @@ installs it for you.
 ### Agent skill
 
 `skills/lbxd/` is a skill that teaches an agent to drive `lbxd` from any project. For Claude Code,
-link it into your skills directory from this checkout:
+download the skill that matches your installed `lbxd`:
+
+```bash
+mkdir -p ~/.claude/skills/lbxd
+curl -fsSL "https://raw.githubusercontent.com/alewkinr/lbxd/v$(lbxd --version)/skills/lbxd/SKILL.md" \
+  -o ~/.claude/skills/lbxd/SKILL.md
+```
+
+Run it again after you upgrade `lbxd`. To work on the skill, link it from a checkout instead:
 
 ```bash
 ln -s "$PWD/skills/lbxd" ~/.claude/skills/lbxd
