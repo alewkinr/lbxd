@@ -2,9 +2,10 @@
 `next_page_token`).
 
 A token names the query it belongs to, how many items came before it and the last of them.
-The next call reads the list from the top again (or from a cache) and continues after that
-item, so items added or removed in between neither repeat nor hide others. When the item itself
-is gone the token is refused. Tokens are opaque to callers: their content may change any time.
+The next call finds that item again and continues after it, so items added or removed in between
+neither repeat nor hide others. The count is only a hint where to look: the call can read the list
+from its top, or a part of it around that place. When the item itself is gone the token is refused.
+Tokens are opaque to callers: their content may change any time.
 """
 
 from __future__ import annotations
@@ -71,23 +72,36 @@ class PageRequest:
         """Items from the top of an unchanged list to the end of this page. Read one more."""
         return self.offset + self.size
 
+    def find[T](self, items: Sequence[T], key: Callable[[T], object]) -> int | None:
+        """Index in `items` where this page starts, None when the item before it is not there."""
+        if not self.after:
+            return 0
+        for index, mark in enumerate(_marks(items, key), start=1):
+            if mark == self.after:
+                return index
+        return None
+
     def cut[T](
-        self, items: Sequence[T], key: Callable[[T], object], *, complete: bool | None = None
+        self,
+        items: Sequence[T],
+        key: Callable[[T], object],
+        *,
+        complete: bool | None = None,
+        above: int = 0,
     ) -> tuple[list[T], str]:
-        """This page of `items` (the list from its top) and the next page's token, empty at
-        the end. `complete` says whether `items` is the whole list; by default it is when it
-        has no more than `end` items. A page can be short when items were added above it."""
+        """This page of `items` and the next page's token, empty at the end. `items` is the list
+        from its top, or a part of it with `above` items before it. `complete` says whether it
+        reaches the end of the list; by default it does when it has no more than `end` items.
+        A page can be short when items were added above it."""
         if complete is None:
             complete = len(items) <= self.end
-        marks = list(_marks(items, key))
-        start = 0
-        if self.after:
-            if self.after not in marks:
-                raise _invalid("The list changed and the page token no longer fits it")
-            start = marks.index(self.after) + 1
+        start = self.find(items, key)
+        if start is None:
+            raise _invalid("The list changed and the page token no longer fits it")
         page = list(items[start : start + self.size])
         stop = start + len(page)
         if stop == 0 or (complete and stop == len(items)):
             return page, ""
-        text = f"{stop}.{self.query}.{marks[stop - 1]}"
+        mark = list(_marks(items[:stop], key))[-1]
+        text = f"{above + stop}.{self.query}.{mark}"
         return page, base64.urlsafe_b64encode(text.encode()).decode().rstrip("=")

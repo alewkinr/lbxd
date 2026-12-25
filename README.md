@@ -113,16 +113,17 @@ the way Google's [AIP-158](https://google.aip.dev/158) describes. `--page-size` 
 - A refused token is exit 2, and the message says so: start again without the token.
 - `search` ends at the first results page of Letterboxd, which can have more. Use a more exact query.
 
-Each page is read again from the top of its list. `watchlist list` and `diary list` do so from the
-15-minute list cache when it holds enough, and otherwise from Letterboxd; `search` sends one request
-and `recommend-candidates` asks TMDB again for every seed. One call with a larger `--page-size`
-therefore costs fewer requests than many small pages.
+`watchlist list` and `diary list` answer from the 15-minute list cache when it holds enough. Otherwise
+they read from Letterboxd, a later page from about where the previous one ended. Later pages read this
+way are not cached. When the list changed a lot in between, the read starts from the top. `search`
+sends one request and `recommend-candidates` asks TMDB again for every seed. One call with a larger
+`--page-size` still costs fewer requests than many small pages.
 
 A large list read from Letterboxd takes a while, because `lbxd` sends about one request per second
 after the first few. A watchlist page of the site holds 28 movies, so with the default pacing the
-wait is about 15 seconds for `--page-size 500` and 30 seconds for 1000, plus login and network time. A
-late page of a long list takes as long as one read of everything up to it. An old `--since` date does
-not make a read slower: `--page-size` limits it. There is no wait when saved data answers.
+wait is about 15 seconds for `--page-size 500` and 30 seconds for 1000, plus login and network time. An
+old `--since` date does not make a read slower: `--page-size` limits it. There is no wait when saved
+data answers.
 
 ### Saved data
 

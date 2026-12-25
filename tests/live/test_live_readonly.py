@@ -7,6 +7,7 @@ import re
 import pytest
 
 from lbxd import config
+from lbxd.letterboxd.client import DIARY_SITE_PAGE, WATCHLIST_SITE_PAGE
 from lbxd.tmdb import TmdbClient
 
 
@@ -48,6 +49,18 @@ def test_watchlist_list_parses_movies(authed_client):
     movies = authed_client.watchlist_list(limit=5)
     assert all(m.slug and m.title for m in movies)
     assert all(m.year is None or 1850 < m.year < 2200 for m in movies)
+
+
+def test_site_pages_have_the_expected_size(authed_client):
+    # later list pages use these sizes to guess where an item is: a wrong one costs requests
+    lists = [
+        (authed_client._watchlist_site_page(1), WATCHLIST_SITE_PAGE),
+        (authed_client._diary_site_page(1, None), DIARY_SITE_PAGE),
+    ]
+    sizes = [(len(items), expected) for (items, more), expected in lists if more]
+    if not sizes:
+        pytest.skip("both lists fit on one site page")
+    assert all(found == expected for found, expected in sizes), sizes
 
 
 def test_cloudflare_cookies_are_cached(authed_client, capsys):

@@ -52,6 +52,7 @@ from lbxd.output import (
     UpstreamChangedError,
     UsageError,
 )
+from lbxd.paging import PageRequest
 
 
 def _today() -> str:
@@ -70,6 +71,14 @@ def _redirect_slug(res: Any) -> str | None:
         return slug_from_url(urljoin(BASE_URL, location))
     return None
 
+
+# Items on one page of the site's lists. Only a first guess where an item is: a wrong value costs
+# a request or a read from the top, never a wrong result.
+WATCHLIST_SITE_PAGE = 28
+DIARY_SITE_PAGE = 50
+
+# One page of a site list by number: its items, and whether another page follows.
+type SitePages[T] = Callable[[int], tuple[list[T], bool]]
 
 # A cache that cannot be read or written is never fatal: reads go live, writes already happened.
 BEST_EFFORT = (OSError, LbxdError)
@@ -151,19 +160,17 @@ class LetterboxdClient(LetterboxdSession):
         with contextlib.suppress(*BEST_EFFORT):
             update(cache)
 
-    def _read_list[T](
+    def _saved_list[T](
         self,
         name: str,
         decode: Callable[[dict[str, Any]], T],
-        encode: Callable[[T], dict[str, Any]],
-        fetch: Callable[[int], list[T]],
-        limit: int,
+        want: int,
         since: str | None,
         refresh: bool,
         offline: Callable[[float | None], tuple[list[T], float] | None] | None = None,
-    ) -> list[T]:
-        """Up to `limit + 1` items, from the list cache when it can serve them."""
-        want = limit + 1
+    ) -> tuple[list[T] | None, ListCache | None, int | None]:
+        """Up to `want` items from saved data (None when it cannot serve them), and the usable
+        cache with its generation for storing a live read."""
         cache = self._list_cache(name)
         generation: int | None = None
         newest: float | None = None
@@ -186,12 +193,30 @@ class LetterboxdClient(LetterboxdSession):
                 # the cached list is older than the export: a later write must not
                 # patch it and bring back a view without the movies the export showed
                 self._cache_update(name, lambda c: c.drop_if_older(as_of))
-            return items[:want]
+            return items[:want], cache, generation
         if hit is not None:
             try:
-                return [decode(i) for i in hit[0]]
+                return [decode(i) for i in hit[0]], cache, generation
             except (KeyError, TypeError, ValueError):
                 pass  # undecodable entries: read live, which overwrites them
+        return None, cache, generation
+
+    def _read_list[T](
+        self,
+        name: str,
+        decode: Callable[[dict[str, Any]], T],
+        encode: Callable[[T], dict[str, Any]],
+        fetch: Callable[[int], list[T]],
+        limit: int,
+        since: str | None,
+        refresh: bool,
+        offline: Callable[[float | None], tuple[list[T], float] | None] | None = None,
+    ) -> list[T]:
+        """Up to `limit + 1` items, from the list cache when it can serve them."""
+        want = limit + 1
+        saved, cache, generation = self._saved_list(name, decode, want, since, refresh, offline)
+        if saved is not None:
+            return saved
         fetched_at = listcache.now()  # before the fetch: a slow read must not look newer
         items = fetch(want)
         if cache is not None and generation is not None:
@@ -205,6 +230,103 @@ class LetterboxdClient(LetterboxdSession):
                     fetched_at=fetched_at,
                 )
         return items
+
+    @staticmethod
+    def _read_from_top[T](read: SitePages[T], limit: int | None) -> list[T]:
+        """The list from its first site page to its end or `limit`."""
+        items: list[T] = []
+        number, more = 1, True
+        while more and not (limit and len(items) >= limit):
+            found, more = read(number)
+            items += found
+            more = more and bool(found)
+            number += 1
+        return items[:limit] if limit else items
+
+    @staticmethod
+    def _read_from_token[T](
+        read: SitePages[T], page: PageRequest, key: Callable[[T], object], site_page: int
+    ) -> tuple[list[T], str] | None:
+        """`page` and the next token, read from the site page where the token's item should be
+        (`site_page` items each). None when the item is not there or on a page next to it: the
+        list then has to be read from its top."""
+        first = (page.offset - 1) // site_page + 1
+        if first == 1:
+            return None  # the read from the top is the same, and it is cached
+        try:
+            items, more = read(first)
+            if page.find(items, key) is None and more and items and len(items) != site_page:
+                site_page = len(items)  # the site's real page size
+                moved = (page.offset - 1) // site_page + 1
+                if moved != first:
+                    first = moved
+                    items, more = read(first)
+        except (NotFoundError, UpstreamChangedError):
+            return None  # possibly past the end of a list that got shorter
+        last = first
+        if page.find(items, key) is None and more:  # items were added above
+            last += 1
+            found, more = read(last)
+            items = items + found
+        if page.find(items, key) is None and first > 1:  # items were removed above
+            first -= 1
+            items = read(first)[0] + items
+        start = page.find(items, key)
+        if start is None:
+            return None
+        while more and len(items) - start <= page.size:  # one more tells that a page follows
+            last += 1
+            found, more = read(last)
+            items = items + found
+            more = more and bool(found)
+        complete = len(items) - start <= page.size
+        return page.cut(items, key, complete=complete, above=(first - 1) * site_page)
+
+    def watchlist_page(
+        self,
+        page: PageRequest,
+        refresh: bool = False,
+        offline: Callable[[float | None], tuple[list[Movie], float] | None] | None = None,
+    ) -> tuple[list[Movie], str]:
+        """One page of the watchlist and the next page's token (`offline` as in
+        `watchlist_read`)."""
+
+        def key(movie: Movie) -> object:
+            return movie.slug
+
+        if page.after:
+            saved, _, _ = self._saved_list(
+                listcache.WATCHLIST, Movie.from_dict, page.end + 1, None, refresh, offline
+            )
+            if saved is not None:
+                return page.cut(saved, key)
+            found = self._read_from_token(self._watchlist_site_page, page, key, WATCHLIST_SITE_PAGE)
+            if found is not None:
+                return found
+        return page.cut(self.watchlist_read(page.end, refresh, offline), key)
+
+    def diary_page(
+        self, since: str | None, page: PageRequest, refresh: bool = False
+    ) -> tuple[list[DiaryEntry], str]:
+        """One page of the diary entries on/after `since` and the next page's token."""
+
+        def key(entry: DiaryEntry) -> object:
+            return entry.page_key
+
+        if since is not None:
+            validate_date(since)
+        if page.after:
+            saved, _, _ = self._saved_list(
+                listcache.DIARY, DiaryEntry.from_cache, page.end + 1, since, refresh
+            )
+            if saved is not None:
+                return page.cut(saved, key)
+            found = self._read_from_token(
+                lambda number: self._diary_site_page(number, since), page, key, DIARY_SITE_PAGE
+            )
+            if found is not None:
+                return found
+        return page.cut(self.diary_read(since, page.end, refresh), key)
 
     def watchlist_read(
         self,
@@ -281,22 +403,18 @@ class LetterboxdClient(LetterboxdSession):
         )
         return found
 
-    def watchlist_list(self, limit: int | None = None) -> list[Movie]:
-        """List the account's watchlist, paginating until the end or `limit`."""
+    def _watchlist_site_page(self, number: int) -> tuple[list[Movie], bool]:
+        """The movies of one watchlist page of the site, and whether another page follows."""
         if not self.username:
             raise AuthError("Credentials are required to read the watchlist")
-        movies: list[Movie] = []
-        page = 1
-        while True:
-            res = self._authed_page(
-                f"/{quote(self.username, safe='')}/watchlist/page/{page}/", "watchlist"
-            )
-            page_movies, has_next = parse_watchlist_page(res.text)
-            movies.extend(page_movies)
-            if (limit and len(movies) >= limit) or not has_next or not page_movies:
-                break
-            page += 1
-        return movies[:limit] if limit else movies
+        res = self._authed_page(
+            f"/{quote(self.username, safe='')}/watchlist/page/{number}/", "watchlist"
+        )
+        return parse_watchlist_page(res.text)
+
+    def watchlist_list(self, limit: int | None = None) -> list[Movie]:
+        """List the account's watchlist, paginating until the end or `limit`."""
+        return self._read_from_top(self._watchlist_site_page, limit)
 
     # export
 
@@ -326,32 +444,24 @@ class LetterboxdClient(LetterboxdSession):
 
     # diary
 
+    def _diary_site_page(self, number: int, since: str | None) -> tuple[list[DiaryEntry], bool]:
+        """The entries on/after `since` of one diary page of the site, and whether more follow."""
+        if not self.username:
+            raise AuthError("Credentials are required to read the diary")
+        res = self._authed_page(
+            f"/{quote(self.username, safe='')}/diary/films/page/{number}/", "diary"
+        )
+        entries, more = parse_diary_page(res.text)
+        for index, entry in enumerate(entries):
+            if since and entry.watched_on and entry.watched_on < since:
+                return entries[:index], False
+        return entries, more
+
     def diary_list(self, since: str | None = None, limit: int | None = None) -> list[DiaryEntry]:
         """List diary entries (newest first), stopping at `since` or `limit`."""
         if since is not None:
             validate_date(since)
-        if not self.username:
-            raise AuthError("Credentials are required to read the diary")
-        entries: list[DiaryEntry] = []
-        page = 1
-        done = False
-        while not done:
-            res = self._authed_page(
-                f"/{quote(self.username, safe='')}/diary/films/page/{page}/", "diary"
-            )
-            page_entries, has_next = parse_diary_page(res.text)
-            for entry in page_entries:
-                if since and entry.watched_on and entry.watched_on < since:
-                    done = True
-                    break
-                entries.append(entry)
-                if limit and len(entries) >= limit:
-                    done = True
-                    break
-            if not has_next or not page_entries:
-                break
-            page += 1
-        return entries
+        return self._read_from_top(lambda number: self._diary_site_page(number, since), limit)
 
     def diary_add(
         self,
