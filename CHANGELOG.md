@@ -6,6 +6,12 @@ before 1.0 a minor version can break the output contract
 
 ## Unreleased
 
+### Changed
+
+- Later pages of `watchlist list` and `diary list` no longer read the list from its top. A watchlist of
+  500 movies read 100 at a time takes 22 requests instead of 56. Later pages read from Letterboxd are not
+  kept in the list cache.
+
 ### Fixed
 
 - `diary list` pages no longer repeat or skip an entry when a movie is logged more than once on one day

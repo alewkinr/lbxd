@@ -102,18 +102,19 @@ def walk_cli(args, field, capsys):
 
 
 class FakeClient:
-    """Serves `limit + 1` items like LetterboxdClient, without an account directory."""
+    """Cuts pages like LetterboxdClient, without an account directory."""
 
     account_path = None
 
     def __init__(self, watchlist=(), diary=()):
         self.watchlist, self.diary = list(watchlist), list(diary)
 
-    def watchlist_read(self, limit, refresh=False, offline=None):
-        return self.watchlist[: limit + 1]
+    def watchlist_page(self, page, refresh=False, offline=None):
+        return page.cut(self.watchlist[: page.end + 1], lambda m: m.slug)
 
-    def diary_read(self, since, limit, refresh=False):
-        return [e for e in self.diary if not since or e.watched_on >= since][: limit + 1]
+    def diary_page(self, since, page, refresh=False):
+        found = [e for e in self.diary if not since or e.watched_on >= since]
+        return page.cut(found[: page.end + 1], lambda e: e.page_key)
 
 
 def test_cli_watchlist(monkeypatch, capsys):
