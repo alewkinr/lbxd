@@ -17,6 +17,7 @@ from lbxd.output import UpstreamChangedError, UsageError
 HALF_STARS_PER_STAR = 2  # Letterboxd stores ratings as 0-10 half stars
 MAX_RATING = 5.0
 _TITLE_YEAR_RE = re.compile(r"^(.*?)\s*\((\d{4})\)$")
+_ENTRY_ID_RE = re.compile(r"[0-9]+")
 _DIARY_DATE_RE = re.compile(r"/diary/films/for/(\d{4})/(\d{2})/(\d{2})(?:/|$)")
 _FILM_UID_RE = re.compile(r"film:(\d+)")
 _RATED_RE = re.compile(r"\brated-(\d+)\b")
@@ -200,6 +201,9 @@ def parse_diary_page(html_text: str) -> tuple[list[DiaryEntry], bool]:
         if not poster:
             raise UpstreamChangedError("Diary page markup changed: row without a movie")
         movie = _poster_movie(poster[0], "Diary")
+        entry_id = row.get("data-viewing-id", "")
+        if not _ENTRY_ID_RE.fullmatch(entry_id):
+            raise UpstreamChangedError("Diary page markup changed: entry without an id")
         day = row.xpath(".//td[contains(@class, 'col-daydate')]//a/@href")
         date_match = _DIARY_DATE_RE.search(day[0]) if day else None
         if not date_match:
@@ -218,7 +222,7 @@ def parse_diary_page(html_text: str) -> tuple[list[DiaryEntry], bool]:
         )
         rewatch_cells = row.xpath(".//td[contains(@class, 'col-rewatch')]")
         rewatch = bool(rewatch_cells) and "icon-status-off" not in rewatch_cells[0].get("class", "")
-        entries.append(DiaryEntry(movie, watched_on, rating, liked, rewatch))
+        entries.append(DiaryEntry(movie, watched_on, rating, liked, rewatch, entry_id))
     return entries, _has_next(doc)
 
 

@@ -46,6 +46,9 @@ This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/SKILL.
   `tests/conftest.py`: a second conftest under `tests/live/` broke `from conftest import`.
 - `recommend_candidates` ranks all candidates first, then maps them to Letterboxd lazily
   until the page is full; TMDB details are fetched only for returned candidates.
+- A later `watchlist list` or `diary list` page starts at the site page where the token's item should
+  be (`_read_from_token`), re-reading that one page to notice changes, and falls back to the top. It is
+  not stored: the list cache holds only a prefix of a list.
 - The movie cache keeps negative results in a separate `misses` table (30-day TTL) and
   every resolved boxd.it short id in `short_ids` (diary rows carry entry ids, not film ids).
 - `resolve_tmdb_id` requests the trailing-slash `/tmdb/<id>/` and treats "no redirect" as

@@ -29,7 +29,8 @@ LOGIN_URL = "https://letterboxd.com/user/login.do"
 PAGE1 = "https://letterboxd.com/alice/diary/films/page/1/"
 PAGE2 = "https://letterboxd.com/alice/diary/films/page/2/"
 LAST_PAGE = (
-    '<table class="diary-table"><tr class="diary-entry-row"><td class="col-daydate">'
+    '<table class="diary-table"><tr class="diary-entry-row" data-viewing-id="100">'
+    '<td class="col-daydate">'
     '<a href="/x/diary/films/for/2024/02/01/">1</a></td><td><div data-item-slug="solaris" '
     'data-item-full-display-name="Solaris (1972)"></div></td></tr></table>'
 )
@@ -75,6 +76,7 @@ def test_parse_diary_page():
     entries, has_next = parse_diary_page(load_fixture("diary_page1.html"))
     assert has_next is True
     assert [e.movie.slug for e in entries] == ["seven-samurai", "ran", "stalker"]
+    assert [e.entry_id for e in entries] == ["103", "102", "101"]
     first, second, third = entries
     assert first.watched_on == "2024-05-12" and first.rating == 4.5
     assert first.liked is True and first.rewatch is False
@@ -105,6 +107,13 @@ def test_parse_diary_real_public_page():
 def test_parse_diary_markup_changed():
     with pytest.raises(UpstreamChangedError):
         parse_diary_page("<html><body><p>hi</p></body></html>")
+
+
+@pytest.mark.parametrize("attribute", ["", 'data-viewing-id=""', 'data-viewing-id="x"'])
+def test_parse_diary_entry_without_an_id(attribute):
+    page = load_fixture("diary_page1.html").replace('data-viewing-id="102"', attribute)
+    with pytest.raises(UpstreamChangedError, match="without an id"):
+        parse_diary_page(page)
 
 
 def test_parse_diary_empty_table_ok():

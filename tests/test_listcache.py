@@ -25,7 +25,8 @@ WL2 = "https://letterboxd.com/alice/watchlist/page/2/"
 DI1 = "https://letterboxd.com/alice/diary/films/page/1/"
 DI2 = "https://letterboxd.com/alice/diary/films/page/2/"
 DIARY_LAST_PAGE = (
-    '<table class="diary-table"><tr class="diary-entry-row"><td class="col-daydate">'
+    '<table class="diary-table"><tr class="diary-entry-row" data-viewing-id="100">'
+    '<td class="col-daydate">'
     '<a href="/x/diary/films/for/2024/02/01/">1</a></td><td><div data-item-slug="solaris" '
     'data-item-full-display-name="Solaris (1972)"></div></td></tr></table>'
 )
@@ -84,6 +85,8 @@ def test_from_dict_round_trips():
     assert Movie.from_dict(movie.to_dict()) == movie
     entry = DiaryEntry(movie, "2024-05-12", 4.5, True, True)
     assert DiaryEntry.from_dict(entry.to_dict()) == entry
+    entry.entry_id = "7"
+    assert DiaryEntry.from_cache(entry.to_cache()) == entry
     with_tmdb = Movie("ran", "Ran", tmdb_id=11)
     assert Movie.from_dict(with_tmdb.to_dict(include_tmdb=True)).tmdb_id == 11
     with pytest.raises(KeyError):
@@ -491,6 +494,22 @@ def test_diary_entries_with_wrong_types_do_not_decode(patch):
     entry = DiaryEntry(Movie("ran", "Ran"), "2024-05-12", 4.5, True, False)
     with pytest.raises((TypeError, ValueError)):
         DiaryEntry.from_dict({**entry.to_dict(), **patch})
+
+
+@pytest.mark.parametrize("patch", [{}, {"entry_id": None}, {"entry_id": ""}, {"entry_id": 7}])
+def test_a_diary_cached_without_entry_ids_is_read_again(tmp_path, clock, patch):
+    client, session = make_client(tmp_path)
+    live = client.diary_read(None, 2)
+    path = tmp_path / "lists" / "diary.json"
+    state = json.loads(path.read_text())
+    assert [i["entry_id"] for i in state["items"]] == ["103", "102", "101"]
+    state["items"] = [{**e.to_dict(), **patch} for e in live]
+    path.write_text(json.dumps(state))
+    assert client.diary_read(None, 2) == live
+    assert session.count("GET", DI1) == 2
+    cached = client.diary_read(None, 2)  # the new read replaced the old cache
+    assert [e.to_cache() for e in cached] == [e.to_cache() for e in live]
+    assert session.count("GET", DI1) == 2
 
 
 def test_drop_if_older_keeps_a_newer_stored_read(tmp_path):

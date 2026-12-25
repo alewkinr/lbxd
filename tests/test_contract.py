@@ -83,7 +83,7 @@ def test_record_fields():
     movie = Movie(slug="ran", title="Ran", tmdb_id=11645)
     assert set(movie.to_dict()) == MOVIE_FIELDS
     assert set(movie.to_dict(include_tmdb=True)) == MOVIE_FIELDS | {"tmdb_id"}
-    entry = DiaryEntry(movie).to_dict()
+    entry = DiaryEntry(movie, entry_id="7").to_dict()  # the id stays internal
     assert set(entry) == {"movie", "watched_on", "rating", "liked", "rewatch"}
     assert set(entry["movie"]) == MOVIE_FIELDS
 

@@ -4,6 +4,20 @@ Notable changes to `lbxd`, newest first. Versions follow [semantic versioning](h
 before 1.0 a minor version can break the output contract
 ([README.md](README.md#stability)).
 
+## Unreleased
+
+### Changed
+
+- Later pages of `watchlist list` and `diary list` no longer read the list from its top. A watchlist of
+  500 movies read 100 at a time takes 22 requests instead of 56. Later pages read from Letterboxd are not
+  kept in the list cache.
+
+### Fixed
+
+- `diary list` pages no longer repeat or skip an entry when a movie is logged more than once on one day
+  and one of those entries is added or removed between two pages. A diary page token from an earlier
+  version is refused: start again without it.
+
 ## 0.1.0 (2026-12-24)
 
 ### Breaking changes

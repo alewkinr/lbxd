@@ -102,18 +102,19 @@ def walk_cli(args, field, capsys):
 
 
 class FakeClient:
-    """Serves `limit + 1` items like LetterboxdClient, without an account directory."""
+    """Cuts pages like LetterboxdClient, without an account directory."""
 
     account_path = None
 
     def __init__(self, watchlist=(), diary=()):
         self.watchlist, self.diary = list(watchlist), list(diary)
 
-    def watchlist_read(self, limit, refresh=False, offline=None):
-        return self.watchlist[: limit + 1]
+    def watchlist_page(self, page, refresh=False, offline=None):
+        return page.cut(self.watchlist[: page.end + 1], lambda m: m.slug)
 
-    def diary_read(self, since, limit, refresh=False):
-        return [e for e in self.diary if not since or e.watched_on >= since][: limit + 1]
+    def diary_page(self, since, page, refresh=False):
+        found = [e for e in self.diary if not since or e.watched_on >= since]
+        return page.cut(found[: page.end + 1], lambda e: e.page_key)
 
 
 def test_cli_watchlist(monkeypatch, capsys):
@@ -138,6 +139,60 @@ def test_cli_diary_with_since_and_a_movie_logged_twice(monkeypatch, capsys):
     assert exc.value.code == 2
     error = json.loads(capsys.readouterr().err)["error"]
     assert error["code"] == "usage" and "without --page-token" in error["message"]
+
+
+def logged(entry_id, day="2024-05-02", slug="ran"):
+    return DiaryEntry(Movie(slug=slug, title=slug), day, entry_id=entry_id)
+
+
+# "ran" logged three times on one day, then an older entry
+TWINS = [logged("4"), logged("3"), logged("2"), logged("1", "2024-05-01", "ikiru")]
+
+
+@pytest.mark.parametrize(
+    ("size", "after", "rest"),
+    [
+        (1, [logged("5"), *TWINS], ["3", "2", "1"]),  # added above: "4" is not repeated
+        (2, TWINS[1:], ["2", "1"]),  # removed above: "2" is not skipped
+        (1, [TWINS[0], *TWINS[2:]], ["2", "1"]),  # removed below
+        (2, [logged("4", "2024-05-03"), *TWINS[1:]], ["2", "1"]),  # moved to another day
+    ],
+)
+def test_cli_diary_when_a_same_day_entry_changes_between_pages(
+    size, after, rest, monkeypatch, capsys
+):
+    client = FakeClient(diary=TWINS)
+    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
+    read = []
+    # the output has no entry ids, so note what each page is cut to
+    monkeypatch.setattr(DiaryEntry, "to_dict", lambda e: read.append(e.entry_id) or {})
+    main(["diary", "list", "--page-size", str(size)])
+    token = json.loads(capsys.readouterr().out)["next_page_token"]
+    assert read == ["4", "3", "2"][:size]
+
+    client.diary = after
+    read.clear()
+    while token:
+        main(["diary", "list", "--page-size", "2", "--page-token", token])
+        token = json.loads(capsys.readouterr().out)["next_page_token"]
+    assert read == rest
+
+
+@pytest.mark.parametrize(
+    "after",
+    [TWINS[1:], [*TWINS[1:], logged("4", "2024-04-01")]],
+    ids=["removed", "moved to another day"],
+)
+def test_cli_diary_refuses_a_token_whose_entry_is_gone_or_moved(after, monkeypatch, capsys):
+    client = FakeClient(diary=TWINS)
+    monkeypatch.setattr(cli, "make_client", lambda **_kw: client)
+    main(["diary", "list", "--page-size", "1"])
+    token = json.loads(capsys.readouterr().out)["next_page_token"]
+    client.diary = after
+    with pytest.raises(SystemExit) as exc:
+        main(["diary", "list", "--page-token", token])
+    assert exc.value.code == 2
+    assert "without --page-token" in json.loads(capsys.readouterr().err)["error"]["message"]
 
 
 def test_cli_search(monkeypatch, capsys):
