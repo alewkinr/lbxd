@@ -3,7 +3,7 @@
 Agent-oriented Letterboxd CLI (Python >= 3.12, `src/lbxd`, Typer). Use `uv` for everything:
 `uv sync`, `uv run pytest`, `uv run ruff check`, `uv run ruff format --check`.
 
-This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/lbxd/SKILL.md](skills/lbxd/SKILL.md).
+This file is for working on `lbxd`. To use `lbxd` as a tool, read [skills/SKILL.md](skills/SKILL.md).
 
 - Output contract: each command emits one JSON object via `lbxd.output.emit` (stdout, exit 0)
   or raises an `LbxdError` subclass (stderr JSON, exit code from the class). Never print

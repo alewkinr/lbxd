@@ -1,5 +1,5 @@
 """Pins the output contract of README.md. A failure here means a change that
-callers can see: update the document, CHANGELOG.md and skills/lbxd/SKILL.md along with the test.
+callers can see: update the document, CHANGELOG.md and skills/SKILL.md along with the test.
 The fields of `profile` and `recommend-candidates` are pinned in test_profile.py, those of
 `export` in test_export.py."""
 

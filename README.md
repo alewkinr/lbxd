@@ -33,19 +33,27 @@ installs it for you.
 
 ### Agent skill
 
-`skills/lbxd/` is a skill that teaches an agent to drive `lbxd` from any project. For Claude Code,
-download the skill that matches your installed `lbxd`:
+`skills/SKILL.md` is a skill that teaches an agent to drive `lbxd` from any project. Install it with the
+[skills.sh](https://skills.sh/alewkinr/lbxd/lbxd) installer, which needs Node.js and works for Claude Code
+and other agents:
+
+```bash
+npx skills add alewkinr/lbxd --skill lbxd -g
+```
+
+`npx skills update lbxd` gets the newest version; upgrade `lbxd` at the same time. Without Node.js, download
+the file for Claude Code:
 
 ```bash
 mkdir -p ~/.claude/skills/lbxd
-curl -fsSL "https://raw.githubusercontent.com/alewkinr/lbxd/v$(lbxd --version)/skills/lbxd/SKILL.md" \
+curl -fsSL https://raw.githubusercontent.com/alewkinr/lbxd/main/skills/SKILL.md \
   -o ~/.claude/skills/lbxd/SKILL.md
 ```
 
-Run it again after you upgrade `lbxd`. To work on the skill, link it from a checkout instead:
+To work on the skill, link it from a checkout instead:
 
 ```bash
-ln -s "$PWD/skills/lbxd" ~/.claude/skills/lbxd
+ln -s "$PWD/skills" ~/.claude/skills/lbxd
 ```
 
 Update the skill when commands, output fields or exit codes change.
